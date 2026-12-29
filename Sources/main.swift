@@ -330,22 +330,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func finishDictation() {
         guard state == .recording else { return }
+        let samples = recorder.stop()
+        Log.write("finishDictation samples=\(samples.count) (\(Double(samples.count) / 16000.0) s)")
         stopHudDriver()
         sounds.play("stop")
         setState(.transcribing)
         setTitle("…")
         hud.update(mode: .transcribing, level: 0)
-        // Let the microphone run a moment after the Option key is released so
-        // the last word's tail is captured instead of clipped.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.transcribeRecording()
-        }
-    }
-
-    private func transcribeRecording() {
-        guard state == .transcribing else { return }
-        let samples = recorder.stop()
-        Log.write("finishDictation samples=\(samples.count) (\(Double(samples.count) / 16000.0) s)")
         // Drop very short taps (less than ~0.2 s of audio).
         guard samples.count > 3200, let transcriber = transcriber else {
             Log.write("dictation too short or no model; dropped")

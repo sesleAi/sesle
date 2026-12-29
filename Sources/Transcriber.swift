@@ -52,13 +52,6 @@ final class Transcriber {
         samples.withUnsafeBufferPointer { buf in
             tinyasr_file_push(f, buf.baseAddress, buf.count)
         }
-        // Half a second of trailing silence lets tinyasr's end-of-turn head see
-        // that the speaker stopped, so a finished sentence gets "." instead of
-        // the "..." it writes when the audio ends mid-thought.
-        let tail = [Float](repeating: 0, count: 9600)
-        tail.withUnsafeBufferPointer { buf in
-            tinyasr_file_push(f, buf.baseAddress, buf.count)
-        }
         tinyasr_file_finish(f)
 
         var pieces: [String] = []

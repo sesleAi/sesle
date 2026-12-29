@@ -94,9 +94,6 @@ entry in System Settings › Privacy & Security.
 - Local recognition with tinyasr (`tinyasr_file_*` full-context pass, beam 8, `TINYDICTATE_BEAM` overrides) on the
   performance cores, with the focused window's title and up to 500 characters before the caret passed as context
   biasing (macOS Accessibility read) so names in the current document are spelled right.
-- The microphone keeps capturing 0.2 s after Option is released (so a final word's tail isn't clipped) and half a
-  second of silence is fed after the audio, letting tinyasr's end-of-turn head see the speaker finished so a
-  completed sentence ends with `.` rather than `...`.
 - Continuation join across back-to-back dictations: a space is added when needed, the next sentence is capitalised
   after `.?!`, and common clause words stay lowercase when the sentence continues; typing, clicking or switching
   apps ends the continuation.

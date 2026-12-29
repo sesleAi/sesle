@@ -1,14 +1,46 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="tile" x2="0" y2="1">
-      <stop stop-color="#ff7942"/>
-      <stop offset="1" stop-color="#ed3327"/>
+      <stop stop-color="#212126"/>
+      <stop offset="1" stop-color="#030305"/>
     </linearGradient>
   </defs>
-  <path fill="url(#tile)" d="M394 100H630C742 100 798 100 845 139S924 218 924 394V630C924 806 892 846 845 885S742 924 630 924H394C282 924 226 924 179 885S100 806 100 630V394C100 218 132 178 179 139S282 100 394 100Z"/>
-  <g transform="translate(206 218) scale(34)" fill="#fff8ea">
-  <path fill="none" stroke="#fff8ea" stroke-width="2.4" stroke-linecap="round"
-        d="M2 5v2 M5.5 3v6 M12.5 3v6 M16 5v2"/>
-  <path d="M7.8 3a1.2 1.2 0 0 1 2.4 0v9.3c0 2.3-1.15 3.8-3.15 4.35-.53.15-.84-.42-.51-.81.99-1.14 1.26-2.12 1.26-3.54Z"/>
+  <path fill="url(#tile)" stroke="#29292d" stroke-width="3" d="M394 100H630C742 100 798 100 845 139S924 218 924 394V630C924 806 892 846 845 885S742 924 630 924H394C282 924 226 924 179 885S100 806 100 630V394C100 218 132 178 179 139S282 100 394 100Z"/>
+  <g fill="#ff6338">
+    <circle cx="254" cy="346" r="33"/>
+    <circle cx="254" cy="432" r="33"/>
+  </g>
+  <g fill="#ff7538">
+    <circle cx="340" cy="260" r="33"/>
+    <circle cx="340" cy="346" r="33"/>
+    <circle cx="340" cy="432" r="33"/>
+  </g>
+  <g fill="#ff8638">
+    <circle cx="426" cy="260" r="33"/>
+    <circle cx="426" cy="346" r="33"/>
+    <circle cx="426" cy="432" r="33"/>
+  </g>
+  <g fill="#ff9838">
+    <circle cx="512" cy="260" r="33"/>
+    <circle cx="512" cy="346" r="33"/>
+    <circle cx="512" cy="432" r="33"/>
+    <circle cx="512" cy="518" r="33"/>
+    <circle cx="512" cy="604" r="33"/>
+    <circle cx="512" cy="690" r="33"/>
+    <path transform="translate(512 776.0) scale(0.916667)" d="M-36 0a36 36 0 0 1 72 0C36 40 7 72-35 78C-43 79-46 70-40 65Q-20 47-19 31A36 36 0 0 1-36 0Z"/>
+  </g>
+  <g fill="#ffaa38">
+    <circle cx="598" cy="260" r="33"/>
+    <circle cx="598" cy="346" r="33"/>
+    <circle cx="598" cy="432" r="33"/>
+  </g>
+  <g fill="#ffbb38">
+    <circle cx="684" cy="260" r="33"/>
+    <circle cx="684" cy="346" r="33"/>
+    <circle cx="684" cy="432" r="33"/>
+  </g>
+  <g fill="#ffcd38">
+    <circle cx="770" cy="346" r="33"/>
+    <circle cx="770" cy="432" r="33"/>
   </g>
 </svg>

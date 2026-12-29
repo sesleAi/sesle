@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sesle: Mac için Türkçe dikte</title>
+<meta name="description" content="Option tuşunu basılı tut, konuş, bırak: yazın imlecin olduğu yere düşer. Ses bilgisayarından çıkmaz. Tarayıcıda hemen dene.">
+<meta name="theme-color" content="#0a767c">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <a class="logo" href="#top" aria-label="Sesle"><svg viewBox="290 262 448 500" aria-hidden="true"><rect x="392" y="268" width="324" height="64" rx="32"/><rect x="300" y="374" width="170" height="64" rx="32"/><rect x="356" y="480" width="312" height="64" rx="32"/><rect x="554" y="586" width="170" height="64" rx="32"/><rect x="308" y="692" width="324" height="64" rx="32"/></svg>Sesle</a>
+  <nav><a href="#komutlar" data-t="navCommands">Komutlar</a><a href="#mac" data-t="navMac">Mac uygulaması</a><button id="lang" type="button" lang="en">English</button></nav>
+</header>
+
+<main id="top">
+<section class="hero band">
+  <div class="mark" id="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="say">
+    <h1 data-t="h1">Sen söyle,<br>o yazsın.</h1>
+    <p data-t="lead">Sesle, Mac için Türkçe dikte. Option tuşunu basılı tut, konuş, bırak: yazın imlecin olduğu yere düşer. Ses bilgisayarından çıkmaz.</p>
+  </div>
+  <div class="sheet">
+    <label for="out" data-t="tryIt">Önce burada, tarayıcında dene</label>
+    <textarea id="out" rows="6" spellcheck="false" lang="tr" data-p="placeholder" placeholder="Şunu söylemeyi dene: “Sayın müdürüm, virgül, yeni paragraf, raporu ekte gönderiyorum.”"></textarea>
+    <div class="bar">
+      <button id="talk" type="button" data-t="start">Başla</button>
+      <button id="copy" type="button" class="quiet" data-t="copy">Kopyala</button>
+      <button id="clear" type="button" class="quiet" data-t="clear">Temizle</button>
+    </div>
+    <p id="status" role="status" data-t="cold">İlk seferde 34 MB’lık Türkçe model iner. Konuşman hiçbir sunucuya gönderilmez.</p>
+  </div>
+</section>
+
+<section class="band" id="komutlar">
+  <h2 data-t="h2c">Noktalamayı kendisi koyar. İstersen sen de söylersin.</h2>
+  <div class="two">
+    <div>
+      <div class="picks" id="picks"></div>
+      <dl class="heard"><dt data-t="youSay">Sen söylersin</dt><dd id="said"></dd><dt data-t="itWrites">Sesle yazar</dt><dd id="wrote"></dd></dl>
+    </div>
+    <div>
+      <table><tbody>
+        <tr><th scope="row">virgül, noktalı virgül, iki nokta üst üste</th><td>, &nbsp;; &nbsp;:</td></tr>
+        <tr><th scope="row">nokta, üç nokta, soru işareti, ünlem işareti</th><td>. &nbsp;… &nbsp;? &nbsp;!</td></tr>
+        <tr><th scope="row">yeni satır, yeni paragraf</th><td>↵ &nbsp;↵↵</td></tr>
+        <tr><th scope="row">geri al, bunu sil</th><td data-t="undo">son dikteyi geri alır</td></tr>
+      </tbody></table>
+      <p data-t="pause">“Nokta” gibi günlük kelimeler ancak öncesinde ve sonrasında kısa bir ara verirsen işaret sayılır.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band teal">
+  <h2 data-t="h2l">Düzelttikçe senin kelimelerini öğrenir</h2>
+  <ol class="learn">
+    <li><del>omni verse</del> <ins>Omniversel</ins></li><li><del>omni versel</del> <ins>Omniversel</ins></li><li><del>omni verse</del> <ins>Omniversel</ins></li><li class="now">Omniversel</li>
+  </ol>
+  <p data-t="learn">Mac uygulamasında aynı kelimeyi üç ayrı diktede düzelt; Sesle ondan sonra o kelimeyi öne almaya başlar. Kelime listen yalnızca senin Mac’inde durur, istediğin an silersin.</p>
+</section>
+
+<section class="band">
+  <h2 data-t="h2n">Küçük, hızlı ve sınırlarını bilen bir model</h2>
+  <div class="facts">
+    <p><b>0</b><span data-t="f0">sunucuya giden ses kaydı</span></p>
+    <p><b data-t="f1b">31 MB</b><span data-t="f1">Türkçe ve Azerbaycanca modelin indirme boyutu</span></p>
+    <p><b data-t="f2b">%7,5–7,9</b><span data-t="f2">kelime hatası, TinyASR’ın kendi Türkçe ölçümlerinde (FLEURS ve Common Voice 17)</span></p>
+  </div>
+  <p class="note" data-t="limits">Yer ve kişi adlarında, gürültüde ve çok kısa seslerde yanılabilir. Önemli bir metni göndermeden önce oku.</p>
+</section>
+
+<section class="band mac" id="mac">
+  <div class="two">
+    <div>
+      <h2 data-t="h2m">Mac uygulaması son denemelerinde</h2>
+      <p data-t="macP">İlk sürüm hazır ve bizim bilgisayarlarımızda deneniyor. Bitince indirme bağlantısı ve kaynak kodu burada açılacak. Ücretsiz ve açık kaynak (GPL-3.0) olacak.</p>
+      <p data-t="macN">Apple silicon işlemcili Mac ve macOS 15 ya da üstü gerekir.</p>
+    </div>
+    <div class="keys" aria-hidden="true"><kbd>⌃<small>control</small></kbd><kbd class="on">⌥<small>option</small></kbd><kbd>⌘<small>command</small></kbd></div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <p data-t="credit">Sesle, Caliper Dynamics’in <a href="https://github.com/caliperdynamics/TinyDictate">Tiny Dictate</a> uygulamasının değiştirilmiş sürümüdür ve <a href="https://github.com/dkaraush/tinyasr">TinyASR</a> kullanır. İkisiyle de resmî bir bağı yoktur.</p>
+  <p data-t="privacy">Bu sayfada hesap, çerez ve reklam yok. Mikrofon yalnızca sen başlatınca açılır.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -50,3 +50,9 @@ Updates are off until the app has its own release feed (`SUFeedURL` and `SUPubli
 GPL-3.0-or-later. Sesle is a modified version of [Tiny Dictate](https://github.com/caliperdynamics/TinyDictate)
 by Caliper Dynamics and uses [tinyasr](https://github.com/dkaraush/tinyasr). It is not affiliated with either.
 See `THIRD_PARTY_NOTICES.md`.
+
+## Website
+
+`site/` is a static page where people can try Turkish dictation in the browser (tinyasr in WebAssembly).
+`sh site/fetch-engine.sh` downloads the engine and the model. On Vercel, set the root directory to `site`.
+The page's commands are in `site/commands.js`; keep them in step with `Sources/VoiceCommands.swift`.

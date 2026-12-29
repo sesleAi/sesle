@@ -1,8 +1,9 @@
 import AppKit
 import Foundation
 
-/// Floating capsule under the menu bar: an audio-reactive bar field while
-/// recording, pulsing dots while transcribing, fades out when idle.
+/// Floating capsule under the menu bar: a bright, symmetric waveform driven
+/// by the microphone while recording, pulsing dots while transcribing, and a
+/// fade when idle.
 final class RecordingHUD {
     enum Mode { case hidden, recording, transcribing }
 
@@ -10,11 +11,12 @@ final class RecordingHUD {
     private let view: HUDView
     private var mode: Mode = .hidden
     private var timer: Timer?
-    private var levels: [CGFloat] = Array(repeating: 0, count: 11)
+    /// Recent microphone levels, oldest first; the newest sample is the centre bar.
+    private var history: [CGFloat] = Array(repeating: 0, count: 25)
     private var smoothed: CGFloat = 0
 
     init() {
-        let size = NSSize(width: 132, height: 44)
+        let size = NSSize(width: 196, height: 44)
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered,
@@ -37,7 +39,7 @@ final class RecordingHUD {
         let size = panel.frame.size
         // Under the menu bar, centred horizontally.
         let x = visible.midX - size.width / 2
-        let y = visible.maxY - size.height - 6
+        let y = visible.maxY - size.height - 4
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
@@ -50,12 +52,14 @@ final class RecordingHUD {
         }
         self.mode = mode
         if mode == .recording {
-            smoothed = max(level, smoothed * 0.72)
-            levels.removeFirst()
-            levels.append(smoothed)
+            // Quick attack, gentle release so the waveform feels alive.
+            let target = max(0, min(1, level))
+            smoothed = target > smoothed ? smoothed + (target - smoothed) * 0.65 : smoothed + (target - smoothed) * 0.28
+            history.removeFirst()
+            history.append(smoothed)
         }
         view.mode = mode
-        view.levels = levels
+        view.history = history
         view.phase += 1.0 / 60.0
         view.needsDisplay = true
         if mode == .hidden, panel.alphaValue > 0 {
@@ -80,12 +84,10 @@ final class RecordingHUD {
             guard let self = self else { return }
             if self.mode == .transcribing {
                 self.smoothed = 0
-                self.levels = Array(repeating: 0, count: self.levels.count)
+                self.history = Array(repeating: 0, count: self.history.count)
                 self.view.mode = .transcribing
                 self.view.phase += 1.0 / 60.0
                 self.view.needsDisplay = true
-            } else if self.mode == .recording {
-                // Recorder pushes levels through update(); decay between pushes.
             } else if self.mode == .hidden && self.panel.alphaValue == 0 {
                 self.timer?.invalidate()
                 self.timer = nil
@@ -96,82 +98,88 @@ final class RecordingHUD {
     deinit { timer?.invalidate() }
 }
 
-/// Draws the capsule: dark plate, hairline rim, and either a bar field or dots.
+/// Draws the capsule: solid smoked plate, bright symmetric waveform or dots.
 final class HUDView: NSView {
     var mode: RecordingHUD.Mode = .hidden { didSet { needsDisplay = true } }
-    var levels: [CGFloat] = []
+    var history: [CGFloat] = []
     var phase: CGFloat = 0
 
     override var isOpaque: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
         guard mode != .hidden else { return }
-        let inset: CGFloat = 2
-        let plate = bounds.insetBy(dx: inset, dy: inset)
-        let radius = plate.height / 2
-
-        // Body: smoked glass over whatever is behind, with a soft light rim.
-        let body = NSBezierPath(roundedRect: plate, xRadius: radius, yRadius: radius)
-        NSColor(calibratedWhite: 0.08, alpha: 0.86).setFill()
-        body.fill()
-        NSColor(calibratedWhite: 1.0, alpha: 0.14).setStroke()
-        body.lineWidth = 1
-        body.stroke()
-        let topGlow = NSBezierPath()
-        topGlow.move(to: NSPoint(x: plate.minX + radius, y: plate.maxY - 1))
-        topGlow.line(to: NSPoint(x: plate.maxX - radius, y: plate.maxY - 1))
-        NSColor(calibratedWhite: 1.0, alpha: 0.22).setStroke()
-        topGlow.lineWidth = 1
-        topGlow.stroke()
-
         switch mode {
         case .hidden:
             break
         case .recording:
-            drawBars(plate)
+            drawWaveform(bounds)
         case .transcribing:
-            drawDots(plate)
+            drawDots(bounds)
         }
     }
 
-    /// Vertical rounded bars, tallest at the centre: the voice's recent
-    /// level travels out from the middle.
-    private func drawBars(_ plate: NSRect) {
-        let count = max(levels.count, 1)
-        let pitch: CGFloat = 8
-        let totalWidth = pitch * CGFloat(count - 1)
-        let startX = plate.midX - totalWidth / 2
-        let maxHeight = plate.height - 14
+    /// Symmetric rounded bars radiating from the centre: each pair reads one
+    /// recent microphone sample, newest at the middle, so the voice ripples
+    /// outward while you speak.
+    private func drawWaveform(_ area: NSRect) {
+        let count = max(history.count, 1)
+        let bars = count % 2 == 0 ? count + 1 : count
+        let half = (bars - 1) / 2
+        let pitch: CGFloat = 6.6
+        let barWidth: CGFloat = 3.4
+        let totalWidth = pitch * CGFloat(bars - 1)
+        let startX = area.midX - totalWidth / 2
+        let maxHeight = area.height - 12
 
-        for i in 0..<count {
-            let distance = abs(CGFloat(i) - CGFloat(count - 1) / 2) / (CGFloat(count - 1) / 2)
-            let envelope = max(0.25, 1 - distance * 0.8)
-            let level = i < levels.count ? levels[i] : 0
-            // A faint idle wobble so the capsule always reads as "listening".
-            let wobble = 0.12 * envelope * (0.5 + 0.5 * sin(phase * 4.5 + CGFloat(i) * 0.7))
-            let h = max(4, min(maxHeight, (level * 0.85 + wobble) * maxHeight))
-            let rect = NSRect(x: startX + CGFloat(i) * pitch - 1.5,
-                              y: plate.midY - h / 2,
-                              width: 3,
-                              height: h)
-            let bar = NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5)
-            // Brighter at the centre, dimmer at the edges.
-            NSColor(calibratedWhite: 1.0, alpha: 0.35 + 0.6 * (1 - distance) * min(1, 0.25 + level * 1.4)).setFill()
+        for i in 0..<bars {
+            let distance = abs(i - half)
+            let sampleIndex = max(0, min(count - 1, count - 1 - distance))
+            let raw = history.isEmpty ? 0 : history[sampleIndex]
+            // Compress quiet input upward so normal speech clearly moves the bars.
+            let level = pow(max(0, min(1, raw)), 0.55)
+            let spatial = max(0.4, 1 - CGFloat(distance) / CGFloat(half + 2) * 0.7)
+            // Faint idle motion so the waveform always reads as listening.
+            let wobble: CGFloat = 0.12 * spatial * (0.5 + 0.5 * sin(phase * 5.5 + CGFloat(distance) * 0.8))
+            let h = max(5, min(maxHeight, (level * spatial + wobble) * maxHeight))
+            let x = startX + CGFloat(i) * pitch - barWidth / 2
+            let rect = NSRect(x: x, y: area.midY - h / 2, width: barWidth, height: h)
+
+            // Dark soft halo behind each bar: the white waveform stays legible on
+            // light and dark windows alike, without any capsule behind it.
+            let halo = NSBezierPath(roundedRect: rect.insetBy(dx: -2.2, dy: -2.2),
+                                    xRadius: barWidth / 2 + 2.2, yRadius: barWidth / 2 + 2.2)
+            NSColor(calibratedWhite: 0.0, alpha: 0.32 + 0.18 * level).setFill()
+            halo.fill()
+
+            if level > 0.12 {
+                let glow = NSBezierPath(roundedRect: rect.insetBy(dx: -1.0, dy: -1.0),
+                                        xRadius: barWidth / 2 + 1.0, yRadius: barWidth / 2 + 1.0)
+                NSColor(calibratedWhite: 1.0, alpha: 0.18 + 0.22 * level).setFill()
+                glow.fill()
+            }
+
+            let bar = NSBezierPath(roundedRect: rect, xRadius: barWidth / 2, yRadius: barWidth / 2)
+            NSColor(calibratedWhite: 1.0, alpha: 0.9 + 0.1 * min(1, level * 1.2)).setFill()
             bar.fill()
         }
     }
 
-    /// Three staggered dots while the model transcribes.
-    private func drawDots(_ plate: NSRect) {
+    /// Three bright staggered dots while the model transcribes (no background).
+    private func drawDots(_ area: NSRect) {
         let count = 3
-        let pitch: CGFloat = 14
-        let startX = plate.midX - pitch * CGFloat(count - 1) / 2
+        let pitch: CGFloat = 16
+        let startX = area.midX - pitch * CGFloat(count - 1) / 2
         for i in 0..<count {
             let wave = 0.5 + 0.5 * sin(phase * 6.0 - CGFloat(i) * 0.9)
-            let r: CGFloat = 2.5 + 1.5 * wave
-            let rect = NSRect(x: startX + CGFloat(i) * pitch - r, y: plate.midY - r, width: r * 2, height: r * 2)
-            NSColor(calibratedWhite: 1.0, alpha: 0.35 + 0.55 * wave).setFill()
-            NSBezierPath(ovalIn: rect).fill()
+            let r: CGFloat = 3.4 + 1.8 * wave
+            let center = NSPoint(x: startX + CGFloat(i) * pitch, y: area.midY)
+            let halo = NSBezierPath(ovalIn: NSRect(x: center.x - r - 2.4, y: center.y - r - 2.4,
+                                                   width: (r + 2.4) * 2, height: (r + 2.4) * 2))
+            NSColor(calibratedWhite: 0.0, alpha: 0.4).setFill()
+            halo.fill()
+            let dot = NSBezierPath(ovalIn: NSRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+            NSColor(calibratedWhite: 1.0, alpha: 0.72 + 0.28 * wave).setFill()
+            dot.fill()
         }
     }
 }

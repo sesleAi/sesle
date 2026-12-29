@@ -54,7 +54,8 @@ final class Recorder {
         lock.unlock()
         running = true
 
-        input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
+        // Smaller tap buffers give the HUD a smoother, more responsive level.
+        input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buffer, _ in
             self?.handle(buffer: buffer, inFormat: inFormat)
         }
         engine.prepare()
@@ -88,10 +89,10 @@ final class Recorder {
             }
             let rms = sqrt(sum / Float(max(n, 1)))
             let db = 20 * log10(max(rms, 1e-7))
-            let normalized = min(1, max(0, (db + 50) / 40))
+            let normalized = min(1, max(0, (db + 55) / 45))
             lock.lock()
             samples.append(contentsOf: UnsafeBufferPointer(start: ch, count: n))
-            level = level * 0.55 + normalized * 0.45
+            level = level * 0.35 + normalized * 0.65
             lock.unlock()
         }
     }

@@ -5,12 +5,32 @@ import SwiftUI
 import Sparkle
 
 final class SetupWindow: NSWindow, NSWindowDelegate {
-    private let model = SetupModel()
+    private let model: SetupModel
+
+    func showPermissions() { model.page = 1 }
+
+    func openShortcutSettings() {
+        showPermissions()
+        model.openShortcutSettings()
+    }
+
+    func activated(_ app: NSRunningApplication) {
+        guard isVisible, model.page == 1 else { return }
+        if app.bundleIdentifier == "com.apple.systempreferences" {
+            model.settingsActivated()
+        } else if app.processIdentifier == getpid() || app.activationPolicy == .regular {
+            // Closing Settings often activates Finder instead of this menu-bar app.
+            if model.returnedFromSettings(), !isKeyWindow {
+                NSApp.activate(ignoringOtherApps: true)
+                makeKeyAndOrderFront(nil)
+            }
+        }
+    }
 
     // Capture the destination when recording begins. A closed practice session
     // must never fall through to the clipboard or a newly focused application.
     func practiceReceiver() -> ((String) -> Void)? {
-        guard isKeyWindow, model.page == 3 else { return nil }
+        guard isKeyWindow, model.page == 3, model.ready else { return nil }
         let session = model.session
         return { [weak self] text in
             guard let self, self.isVisible, self.model.page == 3,
@@ -20,9 +40,12 @@ final class SetupWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    static var needed: Bool { !UserDefaults.standard.bool(forKey: "setupComplete") }
+    static var needed: Bool {
+        !UserDefaults.standard.bool(forKey: "setupComplete") || UserDefaults.standard.object(forKey: "setupResume") != nil
+    }
 
-    init(learning: Binding<Bool>, updater: SPUUpdater, agents: [String], configure: @escaping () -> Void) {
+    init(learning: Binding<Bool>, updater: SPUUpdater, agents: [String], model: SetupModel, configure: @escaping () -> Void) {
+        self.model = model
         super.init(contentRect: NSRect(x: 0, y: 0, width: 520, height: 430),
                    styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -36,6 +59,7 @@ final class SetupWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        model.stopChecking()
         model.sample = ""
         model.session = UUID()
         // Drop the practice transcript and stop the permission timer after closing.
@@ -45,13 +69,115 @@ final class SetupWindow: NSWindow, NSWindowDelegate {
     }
 }
 
-private final class SetupModel: ObservableObject {
+final class SetupModel: ObservableObject {
+    private let listenerActive: () -> Bool
+    private let microphone: () -> AVAuthorizationStatus
+    private let needsRestart: Bool
+    private let canRestart: () -> Bool
+    private let checkPermission: (@escaping (Bool) -> Void) -> Void
+    private var advanceWhenReady = false
+    private var checkUntil = Date.distantPast
+    private var nextCheck = Date.distantPast
+    private var checking = false
+    private var waitingForSettings = false
+    private var visitedSettings = false
+    @Published var awaitingApproval = false
+    @Published var shortcut = false
+    @Published var mic: AVAuthorizationStatus = .notDetermined
+
+    init(listenerActive: @escaping () -> Bool, canRestart: @escaping () -> Bool = { true },
+         checkPermission: @escaping (@escaping (Bool) -> Void) -> Void = Permissions.checkAfterChange,
+         needsRestart: Bool = Permissions.isSplit,
+         microphone: @escaping () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .audio) }) {
+        self.listenerActive = listenerActive
+        self.canRestart = canRestart
+        self.checkPermission = checkPermission
+        self.microphone = microphone
+        self.needsRestart = needsRestart
+        let defaults = UserDefaults.standard
+        let saved = defaults.integer(forKey: "setupResume")
+        page = (0...3).contains(saved) ? saved : 1
+        advanceWhenReady = page == 1
+        defaults.removeObject(forKey: "setupResume")
+        refresh()
+    }
+
+    var ready: Bool { shortcut && mic == .authorized }
+    var canFinishLater: Bool { page == 1 && !ready }
+    func refresh() {
+        let currentMic = microphone()
+        if currentMic != mic {
+            mic = currentMic
+            if mic == .authorized { checkUntil = Date().addingTimeInterval(60) }
+        }
+        let active = listenerActive()
+        if active != shortcut { shortcut = active }
+        if shortcut && awaitingApproval { stopChecking() }
+        guard page == 1 else { return }
+        if ready && advanceWhenReady {
+            advanceWhenReady = false
+            page = 2
+            return
+        }
+        guard awaitingApproval, mic == .authorized, canRestart(), !checking else { return }
+        if Date() >= checkUntil {
+            stopChecking()
+            return
+        }
+        guard Date() >= nextCheck else { return }
+        checking = true
+        nextCheck = Date().addingTimeInterval(2)
+        let token = session
+        checkPermission { [weak self] allowed in
+            guard let self else { return }
+            self.checking = false
+            guard allowed, self.session == token, self.page == 1, self.awaitingApproval,
+                  self.microphone() == .authorized, self.canRestart(), !self.listenerActive() else { return }
+            self.restart()
+        }
+    }
+
+    func stopChecking() {
+        waitingForSettings = false
+        visitedSettings = false
+        awaitingApproval = false
+        checkUntil = .distantPast
+    }
+
+    func openShortcutSettings(open: () -> Void = Permissions.openSettings) {
+        advanceWhenReady = true
+        checkUntil = Date().addingTimeInterval(60)
+        waitingForSettings = needsRestart && !shortcut
+        visitedSettings = false
+        awaitingApproval = waitingForSettings
+        open()
+    }
+
+    func settingsActivated() {
+        if waitingForSettings { visitedSettings = true }
+    }
+
+    func returnedFromSettings() -> Bool {
+        guard visitedSettings else { return false }
+        waitingForSettings = false
+        visitedSettings = false
+        checkUntil = Date().addingTimeInterval(60)
+        refresh()
+        return awaitingApproval
+    }
+
+    private func restart() {
+        stopChecking()
+        let defaults = UserDefaults.standard
+        defaults.set(page, forKey: "setupResume")
+        defaults.synchronize()
+        Permissions.restart()
+    }
+
     var session = UUID()
-    @Published var page = UserDefaults.standard.bool(forKey: "setupResume") ? 1 : 0 {
+    @Published var page = 0 {
         didSet { session = UUID() }
     }
-    @Published var mic = AVCaptureDevice.authorizationStatus(for: .audio)
-    @Published var shortcut = Permissions.granted
     @Published var login = SMAppService.mainApp.status
     @Published var problem = ""
     @Published var sample = ""
@@ -111,18 +237,13 @@ private struct SetupView: View {
                         Label("Shortcut and paste", systemImage: "keyboard")
                         Spacer()
                         if model.shortcut { granted }
-                        else { Button("Open Settings") { Permissions.openSettings() } }
+                        else { Button("Open Settings") { model.openShortcutSettings() } }
                     }
                 }.padding(16).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 14)).padding(.top, 18)
-                if !model.shortcut {
+                if model.awaitingApproval {
+                    Text("Enable Tiny Dictate in \(Permissions.listName).\nTiny Dictate restarts automatically after approval.").multilineTextAlignment(.center).padding(.top, 12)
+                } else if !model.shortcut {
                     Text("Enable Tiny Dictate in \(Permissions.listName).").font(.callout).padding(.top, 12)
-                    if Permissions.isSplit {
-                        Button("Restart after allowing access") {
-                            UserDefaults.standard.set(true, forKey: "setupResume")
-                            UserDefaults.standard.synchronize()
-                            Permissions.restart()
-                        }.buttonStyle(.link)
-                    }
                 }
             case 2:
                 heading("Make it yours", "Change these options anytime in the menu bar.")
@@ -145,29 +266,37 @@ private struct SetupView: View {
                         set: { updater.automaticallyChecksForUpdates = $0; model.objectWillChange.send() }))
                 }.toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
             default:
-                heading("Try it here", "Hold Option (⌥) and say a few words.\nRelease to see your transcript.")
-                TextEditor(text: $model.sample).focused($focused).font(.body).padding(10)
-                    .frame(height: 106).background(.background, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.35)))
-                    .padding(.vertical, 18).onAppear { focused = true }
-                Text(model.shortcut && model.mic == .authorized ? "Find Tiny Dictate in your menu bar." : "Go back to allow both permissions or finish setup later.")
-                    .foregroundStyle(.secondary)
+                if model.ready {
+                    heading("Try it here", "Hold Option (⌥) and say a few words.\nRelease to see your transcript.")
+                    TextEditor(text: $model.sample).focused($focused).font(.body).padding(10)
+                        .frame(height: 106).background(.background, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.35)))
+                        .padding(.vertical, 18).onAppear { focused = true }
+                    Text("Find Tiny Dictate in your menu bar.").foregroundStyle(.secondary)
+                } else {
+                    heading("Finish setting up dictation", "The microphone and Option shortcut must both be ready before you can try dictation.")
+                    Button("Review Permissions") { model.page = 1 }.padding(.top, 18)
+                }
             }
             Spacer()
             HStack {
-                Button(model.page == 0 ? "Skip setup" : "Back") { if model.page == 0 { finish() } else { model.page -= 1 } }.buttonStyle(.plain)
+                Button(model.page == 0 ? "Skip setup" : model.canFinishLater ? "Finish later" : "Back") {
+                    if model.page == 0 || model.canFinishLater { finish() }
+                    else { model.page -= 1 }
+                }.buttonStyle(.plain)
                 Spacer()
                 ForEach(0..<4) { i in Circle().fill(i == model.page ? Color.orange : .secondary.opacity(0.3)).frame(width: 6, height: 6) }
                 Spacer()
                 Button(model.page == 3 ? "Finish" : "Continue") {
-                    if model.page == 3 { finish() } else { model.page += 1 }
+                    if model.page == 3 { finish() }
+                    else { model.page += 1 }
                 }.buttonStyle(.borderedProminent).controlSize(.large).tint(.orange)
+                    .disabled(model.canFinishLater)
             }
         }.padding(.horizontal, 40).padding(.vertical, 26).frame(width: 520, height: 430)
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             if model.page == 1 || model.page == 3 {
-                model.mic = AVCaptureDevice.authorizationStatus(for: .audio)
-                model.shortcut = Permissions.granted
+                model.refresh()
             }
             if model.page == 2 { model.login = SMAppService.mainApp.status }
         }

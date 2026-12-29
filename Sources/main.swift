@@ -42,7 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var microphoneMenu: NSMenu!
     private var toggleItem: NSMenuItem!
     private var permissionItem: NSMenuItem!
-    private var restartItem: NSMenuItem!
     private var lastItem: NSMenuItem!
 
     private enum State { case idle, recording, transcribing, needsPermission, noModel }
@@ -61,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            self?.setup?.activated(app)
             if app.processIdentifier != getpid() {
                 self?.watch.reset()
                 self?.noteUserInput()
@@ -152,8 +152,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissionItem = menu.addItem(withTitle: "Allow Tiny Dictate…", action: #selector(openPermissionSettings), keyEquivalent: "")
         permissionItem.target = self
         permissionItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
-        restartItem = menu.addItem(withTitle: "Restart Tiny Dictate", action: #selector(restartApp), keyEquivalent: "")
-        restartItem.target = self
         menu.addItem(.separator())
         let models = menu.addItem(withTitle: "Models", action: nil, keyEquivalent: "")
         models.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
@@ -193,7 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsMenu.addItem(.separator())
         settingsMenu.addItem(withTitle: "Set Up Agent Hooks", action: nil, keyEquivalent: "").submenu = agentsMenu
         settingsMenu.addItem(.separator())
-        settingsMenu.addItem(withTitle: "Set Up Tiny Dictate…", action: #selector(showSetup), keyEquivalent: "").target = self
         let check = settingsMenu.addItem(withTitle: "Check for Updates…",
                                          action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
         check.target = updater
@@ -331,7 +328,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         presentAgents(found)
     }
 
-    @objc private func showSetup() {
+    // Keep first-run preferences reachable by reopening the running app in Finder.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSetup()
+        return false
+    }
+
+    private func showSetup() {
         if setup?.isVisible != true {
             let learning = Binding(get: { [weak self] in self?.vocabulary.learningEnabled ?? false },
                                    set: { [weak self] enabled in
@@ -340,7 +343,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.settingsMenu.item(withTitle: "Learn from Corrections")?.state = enabled ? .on : .off
             })
             setup = SetupWindow(learning: learning, updater: updater.updater,
-                                agents: refreshAgents().map(\.name)) { [weak self] in self?.detectAgents() }
+                                agents: refreshAgents().map(\.name),
+                                model: SetupModel(listenerActive: { [weak self] in self?.hotkeyActive == true },
+                                                  canRestart: { [weak self] in self?.state == .needsPermission })
+            ) { [weak self] in self?.detectAgents() }
         }
         NSApp.activate(ignoringOtherApps: true)
         setup?.makeKeyAndOrderFront(nil)
@@ -453,44 +459,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let granted = Permissions.granted
         permissionItem.isHidden = granted
         permissionItem.toolTip = "Open System Settings → Privacy & Security → \(Permissions.listName)"
-        restartItem.isHidden = granted || !Permissions.isSplit
     }
 
     @objc private func openPermissionSettings() {
-        Permissions.openSettings()
-    }
-
-    @objc private func restartApp() {
-        Log.write("restarting")
-        Permissions.restart()
+        showSetup()
+        setup?.openShortcutSettings()
     }
 
     private func showPermissionInstructions() {
-        let a = makeAlert()
-        a.messageText = "Allow Tiny Dictate"
-        if Permissions.isSplit {
-            a.informativeText = """
-            Tiny Dictate needs macOS's permission to watch the Option key and paste (post ⌘V). macOS 27.3 keeps both under System Settings › Privacy & Security › \(Permissions.listName), and shows a broad consent screen listing things the override could allow — Tiny Dictate only uses it for key events.
-
-            1. Click Allow System & App Protection Override on that screen (or add TinyDictate in \(Permissions.listName) with +).
-            2. Choose Restart Tiny Dictate — macOS only reads the new grant at launch.
-
-            Without the permission you can still dictate with ⌃⌥Space: the transcript is copied to the clipboard so you press ⌘V yourself.
-            """
-        } else {
-            a.informativeText = """
-            Allow Tiny Dictate in System Settings › Privacy & Security › \(Permissions.listName) so it can watch the Option key and paste text.
-            """
-        }
-        a.addButton(withTitle: "Open System Settings")
-        a.addButton(withTitle: Permissions.isSplit ? "Restart Now" : "Later")
-        a.addButton(withTitle: "Later")
-        let response = a.runModal()
-        if response == .alertFirstButtonReturn {
-            Permissions.openSettings()
-        } else if response == .alertSecondButtonReturn, Permissions.isSplit {
-            Permissions.restart()
-        }
+        showSetup()
+        setup?.showPermissions()
     }
 
     private func setState(_ newState: State) {
@@ -660,9 +638,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 }
             } else {
-                // 27.3's preflight only re-reads at launch; the menu offers Restart.
-                // Don't trigger the consent screen at launch; the alert explains the
-                // choice (allow, or keep using Ctrl+Option+Space + clipboard).
                 if setup?.isVisible != true { showPermissionInstructions() }
             }
             return
@@ -901,6 +876,9 @@ private func runSelfTest(path: String, lang: String) {
 }
 
 let args = CommandLine.arguments
+if args.dropFirst() == ["--preflight-shortcut"] {
+    exit(Permissions.granted ? 0 : 1)
+}
 if args.count >= 2 && (args[1] == "--configure-codex" || args[1] == "--configure-agents") {
     let integrations = AgentIntegrations()
     let ids = args[1] == "--configure-codex" ? ["codex"] : Array(args.dropFirst(2))

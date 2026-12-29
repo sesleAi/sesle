@@ -56,6 +56,20 @@ enum Permissions {
         NSWorkspace.shared.open(url)
     }
 
+    // The running app can retain its original preflight result. Ask a fresh
+    // process of the same signed executable, without requesting access again.
+    static func checkAfterChange(_ completion: @escaping (Bool) -> Void) {
+        guard let binary = Bundle.main.executableURL else { completion(false); return }
+        let task = Process()
+        task.executableURL = binary
+        task.arguments = ["--preflight-shortcut"]
+        task.terminationHandler = { process in
+            let allowed = process.terminationReason == .exit && process.terminationStatus == 0
+            DispatchQueue.main.async { completion(allowed) }
+        }
+        do { try task.run() } catch { completion(false) }
+    }
+
     /// Quits and reopens the app after this process exits. Needed on 27.3
     /// because `CGPreflightPostEventAccess()` keeps its launch-time answer:
     /// a grant made while the app runs shows only after a restart.
@@ -71,7 +85,14 @@ enum Permissions {
             "\(pid)",
             bundle,
         ]
-        try? task.run()
-        exit(0)
+        do {
+            try task.run()
+            exit(0)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Restart Tiny Dictate manually"
+            alert.informativeText = "Quit Tiny Dictate from the menu bar, then open it again from Applications."
+            alert.runModal()
+        }
     }
 }

@@ -35,7 +35,7 @@ Existing preferences and vocabulary carry over. Allow microphone and shortcut ac
 choose learning and login options, then try dictation in the practice field. Practice transcripts go directly to that field,
 bypassing the clipboard and vocabulary learning. Closing setup clears the practice text. Agent hooks
 are optional. Select **Choose agent hooks…** to review the installed agents before saving.
-Skip or close the guide at any time. Reopen it from **Settings → Set Up Tiny Dictate…**.
+Skip or close the guide at any time. To revisit the guide, double-click TinyDictate in Applications while it’s running.
 
 ### Updates
 
@@ -54,7 +54,9 @@ Tiny Dictate needs two permissions, granted once:
    - **macOS 27.3 and later:** `System & App Protection Override`. Tiny Dictate opens the right settings pane and
      explains the steps when you first launch it. Click **Allow System & App Protection Override** on the macOS
      consent screen (or add Tiny Dictate in `System Settings › Privacy & Security › System & App Protection
-     Override` with the `+` button), then choose **Restart Tiny Dictate** from the app's alert or menu. macOS shows
+     Override` with the `+` button), then allow microphone access. Once both grants are confirmed,
+     Tiny Dictate restarts and continues to **Make it yours** after verifying the Option shortcut.
+     If confirmation times out, click **Open Settings** again to retry. macOS shows
      a broad warning screen on 27.3. Tiny Dictate uses this grant for the shortcut and paste.
      Standard text-field learning separately requires Accessibility read access.
    - **macOS 27.0–27.2:** `System Settings › Privacy & Security › Device Control and Data Access` — switch Tiny
@@ -63,7 +65,7 @@ Tiny Dictate needs two permissions, granted once:
      detects the change automatically.
 2. **Microphone:** the system asks on your first dictation; click **Allow**.
 
-The menu shows **Allow Tiny Dictate…** and a restart action only when needed.
+The menu shows **Allow Tiny Dictate…** only when shortcut access is missing.
 
 ### Use it
 
@@ -169,8 +171,8 @@ extensions and plugins must be removed manually. JSON files with comments are un
 
 ### Troubleshooting
 
-- **Option works but nothing is pasted.** If **Allow Tiny Dictate…** appears, choose it, enable Tiny Dictate, and choose **Restart Tiny Dictate** (macOS 27.3+ only
-  reads the grant at launch). When no permission is available, the transcript is still copied to your clipboard so
+- **Option works but nothing is pasted.** If **Allow Tiny Dictate…** appears, choose it and enable Tiny Dictate. On macOS 27.3+,
+  the app restarts automatically after approval. When no permission is available, the transcript is still copied to your clipboard so
   you can press ⌘V manually.
 - **Check the log:** `~/Library/Logs/TinyDictate.log` records diagnostics and the recognition route.
   New entries omit transcripts, pasted text and window titles. Older log entries may still contain them.

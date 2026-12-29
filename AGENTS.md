@@ -85,12 +85,13 @@ Package a distributable DMG (runs `build.sh`, stages the app with an Application
 - `Sources/Recorder.swift` — `AVAudioEngine` input tap + `AVAudioConverter` to 16 kHz mono Float32; exposes a
   smoothed microphone `level` for the HUD.
 - `Sources/Transcriber.swift` — tinyasr C API wrapper: `tinyasr_load_file`, `tinyasr_set_para_file`,
-  `tinyasr_set_threads`, `tinyasr_file_new/push/finish/next/free`, `tinyasr_file_set_context` for window-title
-  context biasing, beam width 8. Recognises one language at a time.
+  `tinyasr_set_threads`, `tinyasr_file_new/push/finish/next/free`, `tinyasr_file_set_context` for context biasing
+  (focused window title + up to 500 characters before the caret), beam width 8 (`TINYDICTATE_BEAM` overrides).
+  Recognises one language at a time.
 - `Sources/Continuation.swift` — sentence join across back-to-back dictations (space + capitalisation rules) and
   `SmartSpacing` (space after the caret's previous character).
-- `Sources/CaretSpacing.swift` — Accessibility helpers (`charBeforeCaret`, `focusedWindowTitle`), used only if the
-  process is AX-trusted.
+- `Sources/CaretSpacing.swift` — Accessibility helpers (`charBeforeCaret`, `focusedWindowTitle`,
+  `textBeforeCaret`), used only if the process is AX-trusted.
 - `Sources/Hud.swift` — floating click-through capsule under the menu bar: audio-reactive bars while recording,
   pulsing dots while transcribing.
 - `Sources/Sounds.swift` — plays `Resources/sounds/{start,stop,cancel,error}.wav`.

@@ -20,6 +20,37 @@ enum CaretSpacing {
         return title
     }
 
+    /// Up to `maxChars` of the text before the caret in `pid`'s focused field,
+    /// used as tinyasr context biasing so the names in the document are spelled
+    /// the way they are written there.
+    static func textBeforeCaret(pid: pid_t, maxChars: Int = 500) -> String? {
+        guard pid > 0, pid != getpid() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focusedRef = focusedRef else { return nil }
+        let focused = focusedRef as! AXUIElement
+
+        var rangeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+              let rangeVal = rangeRef else { return nil }
+        var selection = CFRange()
+        guard AXValueGetValue(rangeVal as! AXValue, .cfRange, &selection),
+              selection.location > 0 else { return nil }
+
+        let length = min(maxChars, selection.location)
+        var range = CFRange(location: selection.location - length, length: length)
+        guard let parameter = AXValueCreate(.cfRange, &range) else { return nil }
+        var textRef: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(focused,
+                                                         kAXStringForRangeParameterizedAttribute as CFString,
+                                                         parameter, &textRef) == .success,
+              let text = textRef as? String else { return nil }
+        let cleaned = text.replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
     static func charBeforeCaret(pid: pid_t) -> Character? {
         guard pid > 0, pid != getpid() else { return nil }
         let app = AXUIElementCreateApplication(pid)

@@ -32,9 +32,11 @@ final class Transcriber {
     }
 
     /// Transcribe 16 kHz mono floats. `lang` must be one code of `languages`.
-    /// `contextTitle` (e.g. the focused window's title) is handed to tinyasr's
-    /// context biasing, which nudges recognition toward the names it contains.
-    func transcribe(_ samples: [Float], lang: String, contextTitle: String? = nil) -> String? {
+    /// `contextTitle` (e.g. the focused window's title) and `contextText`
+    /// (text around the caret) are handed to tinyasr's context biasing, which
+    /// nudges recognition toward the names they contain.
+    func transcribe(_ samples: [Float], lang: String, contextTitle: String? = nil,
+                    contextText: String? = nil) -> String? {
         guard let m = models, !samples.isEmpty else { return nil }
         var err = [CChar](repeating: 0, count: 512)
         guard let f = tinyasr_file_new(m, lang, beam, &err, 512) else {
@@ -42,8 +44,10 @@ final class Transcriber {
             return nil
         }
         defer { tinyasr_file_free(f) }
-        if let title = contextTitle, !title.isEmpty {
-            tinyasr_file_set_context(f, title, nil, nil, 0)
+        let title = (contextTitle?.isEmpty ?? true) ? nil : contextTitle
+        let text = (contextText?.isEmpty ?? true) ? nil : contextText
+        if title != nil || text != nil {
+            tinyasr_file_set_context(f, title, text, nil, 0)
         }
         samples.withUnsafeBufferPointer { buf in
             tinyasr_file_push(f, buf.baseAddress, buf.count)

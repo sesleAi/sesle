@@ -52,10 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dir = modelDir
         DispatchQueue.global(qos: .userInitiated).async {
             let threads = Self.performanceCores()
+            let envBeam = UInt32(ProcessInfo.processInfo.environment["TINYDICTATE_BEAM"] ?? "")
             let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,
                                 vadPath: dir.appendingPathComponent("silero_vad.onnx").path,
                                 paraPath: dir.appendingPathComponent("tinypar.tpar").path,
-                                threads: threads)
+                                threads: threads, beam: envBeam ?? 8)
             let langs = t.languages
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -348,9 +349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The focused window's title biases recognition toward its names (via AX when available).
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
-        Log.write("contextTitle=\(contextTitle ?? "<nil>") axRead=\(CaretSpacing.canRead)")
+        let contextText = CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
+        Log.write("contextTitle=\(contextTitle ?? "<nil>") contextChars=\(contextText?.count ?? 0) axRead=\(CaretSpacing.canRead)")
         DispatchQueue.global(qos: .userInitiated).async {
-            let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle)
+            let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle, contextText: contextText)
             Log.write("transcript=\(text ?? "<nil>")")
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }

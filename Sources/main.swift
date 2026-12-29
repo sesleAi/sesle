@@ -8,6 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var monitor: HotkeyMonitor!
     private let recorder = Recorder()
+    private let vocabulary = Vocabulary()
+    private let watch = CorrectionWatch()
+    private let termsMenu = NSMenu()
+    private var learn: Bool { UserDefaults.standard.bool(forKey: "learnCorrections") }
     private let hud = RecordingHUD()
     private let sounds = Sounds()
     private var hudTimer: Timer?
@@ -42,7 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            if app.processIdentifier != getpid() { self?.noteUserInput() }
+            if app.processIdentifier != getpid() {
+                self?.watch.reset()
+                self?.noteUserInput()
+            }
         }
 
         if CommandLine.arguments.contains("--hudtest") {
@@ -52,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Load the model off the main thread so the icon appears immediately.
         let dir = modelDir
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let threads = Self.performanceCores()
             let envBeam = UInt32(ProcessInfo.processInfo.environment["TINYDICTATE_BEAM"] ?? "")
             let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,
@@ -136,10 +143,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
         micItem.submenu = microphoneMenu
         menu.addItem(micItem)
-        let dotted = NSMenuItem(title: "Dotted Waveform", action: #selector(toggleWaveform(_:)), keyEquivalent: "")
-        dotted.target = self
-        dotted.state = hud.dotted ? .on : .off
-        menu.addItem(dotted)
+        let learning = menu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
+        learning.target = self
+        learning.state = learn ? .on : .off
+        learning.toolTip = "Watch edits to English dictations for 20 seconds and store candidate terms locally. Requires Accessibility."
+        let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
+        terms.submenu = termsMenu
         lastItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
         lastItem.target = self
         lastItem.isEnabled = false
@@ -151,6 +160,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         updateMenuState()
+        termsMenu.removeAllItems()
+        if learn && !CaretSpacing.canRead {
+            termsMenu.addItem(withTitle: "Learning needs Accessibility access", action: nil, keyEquivalent: "")
+        }
+        if vocabulary.counts.isEmpty {
+            termsMenu.addItem(withTitle: "No corrections yet", action: nil, keyEquivalent: "")
+        } else {
+            termsMenu.addItem(withTitle: "Select a term to forget it", action: nil, keyEquivalent: "")
+            for (term, count) in vocabulary.counts.sorted(by: { $0.key < $1.key }) {
+                let title = count >= 3 ? term : "\(term) (\(count)/3)"
+                let item = termsMenu.addItem(withTitle: title, action: #selector(forget(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = term
+            }
+        }
+    }
+
+    @objc private func toggleLearning(_ sender: NSMenuItem) {
+        watch.reset()
+        UserDefaults.standard.set(!learn, forKey: "learnCorrections")
+        sender.state = learn ? .on : .off
+    }
+
+    @objc private func forget(_ sender: NSMenuItem) {
+        watch.reset()
+        if let term = sender.representedObject as? String { vocabulary.remove(term) }
     }
 
     private func updateMenuState() {
@@ -166,11 +201,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             permissionItem.isEnabled = true
         }
         restartItem.isHidden = !(Permissions.isSplit && !Permissions.granted)
-    }
-
-    @objc private func toggleWaveform(_ sender: NSMenuItem) {
-        hud.dotted.toggle()
-        sender.state = hud.dotted ? .on : .off
     }
 
     @objc private func openPermissionSettings() {
@@ -291,6 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onOptionDown = { [weak self] in self?.startDictation() }
         monitor.onOptionUp = { [weak self] in self?.finishDictation() }
         monitor.onCancel = { [weak self] in self?.cancel() }
+        monitor.onDiscardCorrection = { [weak self] in self?.watch.reset() }
         monitor.onUserInput = { [weak self] in self?.noteUserInput() }
         if !Permissions.granted {
             Log.write("permission not granted (\(Permissions.listName))")
@@ -339,6 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.write("startDictation ignored state=\(state)")
             return
         }
+        watch.reset()
         Log.write("startDictation state=\(state)")
         setState(.recording)
         setTitle("●")
@@ -391,18 +423,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
         let contextText = CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
-        Log.write("contextTitle=\(contextTitle ?? "<nil>") contextChars=\(contextText?.count ?? 0) axRead=\(CaretSpacing.canRead)")
-        DispatchQueue.global(qos: .userInitiated).async {
+        let learning = learn && lang == "en"
+        let terms = learning ? vocabulary.active : []
+        let revisionAtRelease = inputRevision
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let started = ProcessInfo.processInfo.systemUptime
             let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle,
-                                             contextText: contextText, contextScore: envScore)
-            Log.write("transcript=\(text ?? "<nil>")")
+                                              contextText: contextText, contextScore: envScore,
+                                              vocabulary: terms) ?? ""
+            let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
+            Log.write("recognition route=tiny characters=\(text.count) decodeMs=\(ms)")
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                if let text = text, !text.isEmpty {
+                defer {
+                    self.hud.update(mode: .hidden, level: 0)
+                    self.setState(self.idleState)
+                    self.setTitle(self.idleTitle)
+                }
+                if !text.isEmpty {
+                    self.lastTranscript = text
+                    // Do not paste into a different app or caret.
+                    guard self.inputRevision == revisionAtRelease,
+                          NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPid else {
+                        self.continuation.clear()
+                        return
+                    }
                     // Back-to-back dictations join as one sentence; otherwise one
                     // leading space if the caret asks for it.
                     let revision = self.inputRevision
-                    let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
                     var insertion = text
                     if let joined = self.continuation.join(revision: revision, next: text) {
                         insertion = joined
@@ -411,10 +459,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               SmartSpacing.needsLeadingSpace(previous: previous, text: text) {
                         insertion = " " + text
                     }
-                    self.lastTranscript = text
-                    Log.write("paste granted=\(Permissions.granted) insert=\(insertion.debugDescription)")
+                    let site = learning && self.learn && insertion.utf16.count <= 1000 ? PasteSite.current(frontPid) : nil
                     if Paster.paste(insertion) {
                         self.continuation.record(revision: revision, inserted: insertion)
+                        if let site {
+                            self.watch.pasted(insertion: insertion,
+                                              vocabulary: self.vocabulary, read: site.read)
+                        }
                     } else {
                         // No keystroke permission: keep the transcript on the clipboard.
                         Paster.copy(text)
@@ -425,9 +476,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         }
                     }
                 }
-                self.hud.update(mode: .hidden, level: 0)
-                self.setState(self.idleState)
-                self.setTitle(self.idleTitle)
             }
         }
     }
@@ -459,6 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func noteUserInput() {
         inputRevision &+= 1
+        watch.input()
     }
 
     private func alert(_ message: String) {

@@ -46,7 +46,8 @@ Tiny Dictate needs two permissions, granted once:
      explains the steps when you first launch it. Click **Allow System & App Protection Override** on the macOS
      consent screen (or add Tiny Dictate in `System Settings › Privacy & Security › System & App Protection
      Override` with the `+` button), then choose **Restart Tiny Dictate** from the app's alert or menu. macOS shows
-     a broad warning screen on 27.3; Tiny Dictate only uses the permission for key events.
+     a broad warning screen on 27.3. Tiny Dictate uses this grant for the shortcut and paste.
+     Optional correction learning separately requires Accessibility read access.
    - **macOS 27.0–27.2:** `System Settings › Privacy & Security › Device Control and Data Access` — switch Tiny
      Dictate on.
    - **macOS 15–26:** `System Settings › Privacy & Security › Accessibility` — switch Tiny Dictate on. The app
@@ -60,17 +61,35 @@ The menu-bar menu shows **Permission: Granted** when everything is in place, or 
 
 - **Hold Option (⌥)** on its own, speak, release. The text is pasted at the cursor.
   - Pressing another key or modifier while holding Option cancels the dictation.
-  - A short sound marks the start and end of recording. A small waveform appears beside the camera notch
+  - A short sound marks the start and end of recording. A small dotted waveform appears beside the camera notch
     or, on displays without a notch, in a capsule below the menu bar. It turns into three dots while transcribing.
 - To dictate again right away, just hold Option and speak: the next text joins the previous one with a space, with
   sentence-aware capitalisation.
 - Menu-bar menu:
   - **Start Dictation / Stop Dictation** — the same thing with mouse clicks.
   - **Language** — pick any language the installed model supports.
-  - **Dotted Waveform** — turn off to use solid bars. Tiny Dictate remembers your choice.
   - **Copy Last Transcript** — copies your last dictation again.
   - **Permission status** and **Restart Tiny Dictate**.
   - **Quit Tiny Dictate**.
+
+### Personal vocabulary
+
+TinyASR handles all dictation. Correction learning is off by default.
+
+- **Learn from Corrections** needs Accessibility read access. In supported text fields, it verifies an English
+  insertion and checks that range after you pause editing, for up to 20 seconds. Keep the caret in that
+  passage. Change spacing or capitalization (e.g. “tiny dictate” to “TinyDictate”), or correct one letter
+  in a word or phrase with at least four letters before and after the edit and at least two other words
+  unchanged. Changing apps, starting another
+  dictation, or using a Command shortcut cancels observation. Secure fields and unsupported ranges are skipped.
+  Three qualifying edits across separate dictations activate a term. Edits can reflect changes of mind.
+- **Personal Vocabulary** lists up to 32 pending and active terms. Click any entry to forget it.
+  Only the replacement and count are stored in local app preferences. Disabling learning stops both observation
+  and use of these hints without deleting them. Terms bias future decoding and do not replace text automatically
+  or retrain model weights. TinyASR may filter out common words.
+
+If you type, click, or switch apps while recognition is pending, use **Copy Last Transcript** to retrieve
+the result. The app skips the automatic paste in this case.
 
 ### Troubleshooting
 
@@ -78,7 +97,8 @@ The menu-bar menu shows **Permission: Granted** when everything is in place, or 
   open the settings pane from the menu, enable Tiny Dictate, and choose **Restart Tiny Dictate** (macOS 27.3+ only
   reads the grant at launch). When no permission is available, the transcript is still copied to your clipboard so
   you can press ⌘V manually.
-- **Check the log:** `~/Library/Logs/TinyDictate.log` records each launch, dictation, transcript and paste attempt.
+- **Check the log:** `~/Library/Logs/TinyDictate.log` records diagnostics and the recognition route.
+  New entries omit transcripts, pasted text and window titles. Older log entries may still contain them.
 - **Rebuilds / updates:** install the new version by dragging it over the old app in Applications. If macOS asks
   for the permission again after an update, enable it once more.
 
@@ -111,7 +131,7 @@ commands, architecture notes and gotchas.
 
 Requirements:
 
-- macOS 15+ on Apple silicon with Xcode Command Line Tools (`xcrun swiftc`).
+- macOS 15+ on Apple silicon with Xcode Command Line Tools and the macOS 26 or newer SDK (`xcrun swiftc`).
 - Rust (stable) to build tinyasr.
 - A checkout of [tinyasr](https://github.com/dkaraush/tinyasr) as a sibling directory (`../tinyasr`) and its native
   library built:
@@ -174,6 +194,22 @@ build/TinyDictate.app/Contents/MacOS/TinyDictate --bench path/to/manifest.json -
 
 `ffmpeg -i input.m4a -ar 16000 -ac 1 clip.wav` converts recordings to 16 kHz mono WAV.
 
+### Measure vocabulary effects
+
+```sh
+app=build/TinyDictate.app/Contents/MacOS/TinyDictate
+"$app" --bench path/to/manifest.json --compare --term TinyDictate --term SwiftUI --term Xcode --term "Caliper Dynamics"
+Tests/run.sh
+```
+
+Repeat `--term` to simulate learned vocabulary. Add `--compare` to run the same clips first without
+hints and then with them. The benchmark never reads or updates personal vocabulary. For a fair test,
+choose terms on separate data.
+
+Timing covers recognition from ready PCM through final text. It excludes corpus generation, model loading,
+microphone capture, Accessibility and pasting. Throughput is audio seconds per processing second.
+The harness prints mismatches and verbose mode prints transcripts. Treat the output as sensitive.
+
 ### Self-test (no UI, no permissions)
 
 ```sh
@@ -191,9 +227,11 @@ Sources/main.swift        menu bar app, menu toggle item, state machine, --selft
 Sources/Hotkey.swift      CGEventTap flagsChanged monitor (Option hold/release, input activity)
 Sources/Recorder.swift    AVAudioEngine capture, 16 kHz mono conversion, mic level
 Sources/Transcriber.swift tinyasr C API wrapper (load, context biasing, transcribe, languages)
+Sources/TextComparison.swift word normalization and edit distance
+Sources/Vocabulary.swift  correction observation and local vocabulary
 Sources/Continuation.swift back-to-back dictation join (spacing + sentence caps)
 Sources/CaretSpacing.swift AX read of the character before the caret and focused window title
-Sources/Hud.swift         notch and capsule recording indicators (audio-reactive bars / dots)
+Sources/Hud.swift         notch and capsule recording indicators (dotted waveform)
 Sources/Sounds.swift      start/stop/cancel/error cues (AVAudioPlayer)
 Sources/Paster.swift      clipboard + synthetic ⌘V, clipboard restore
 Sources/Permissions.swift macOS 27.3 post-event / Accessibility permission flow

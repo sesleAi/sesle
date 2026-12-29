@@ -29,13 +29,19 @@ private struct BenchmarkResult {
 func runBench(_ args: [String]) -> Never {
     var beam: UInt32 = 16
     var score: Float = 0
+    let compare = args.contains("--compare")
+    var terms: [String] = []
     var verbose = false
     var manifestPath: String?
     var maxVoices = 2
-    var i = 1
+    var i = 2
     while i < args.count {
         let arg = args[i]
         switch arg {
+        case "--term":
+            guard i + 1 < args.count else { fputs("--term requires a phrase\n", stderr); exit(1) }
+            i += 1
+            terms.append(args[i])
         case "--beam":
             if i + 1 < args.count, let value = UInt32(args[i + 1]) { beam = value; i += 1 }
         case "--score":
@@ -81,13 +87,14 @@ func runBench(_ args: [String]) -> Never {
             tempDir = dir
             cases = try generateSyntheticCases(in: dir, maxVoices: maxVoices)
         } catch {
+            if let dir = tempDir { try? FileManager.default.removeItem(at: dir) }
             fputs("benchmark: could not generate synthetic corpus: \(error)\n", stderr)
             exit(1)
         }
     }
-    defer { if let dir = tempDir { try? FileManager.default.removeItem(at: dir) } }
 
     guard !cases.isEmpty else {
+        if let dir = tempDir { try? FileManager.default.removeItem(at: dir) }
         fputs("benchmark: no cases\n", stderr)
         exit(1)
     }
@@ -95,6 +102,17 @@ func runBench(_ args: [String]) -> Never {
     print("Tiny Dictate accuracy benchmark")
     print("cases: \(cases.count)  beam: \(beam)  context score: \(score > 0 ? String(format: "%.2f", score) : "default")")
     print("")
+    for hints in (compare && !terms.isEmpty ? [[], terms] : [terms]) {
+        print("\nEngine: tiny, vocabulary entries: \(hints.count)")
+        runCases(cases, transcriber: transcriber, score: score, terms: hints, verbose: verbose)
+        fflush(stdout)
+    }
+    if let dir = tempDir { try? FileManager.default.removeItem(at: dir) }
+    exit(0)
+}
+
+private func runCases(_ cases: [BenchmarkCase], transcriber: Transcriber,
+                      score: Float, terms: [String], verbose: Bool) {
     if verbose {
         print(pad("case", 28) + " " + pad("WER", 8, right: true) + " " + pad("CER", 8, right: true) + " " + pad("ms", 8, right: true) + "  transcript")
     }
@@ -102,13 +120,11 @@ func runBench(_ args: [String]) -> Never {
     var results: [BenchmarkResult] = []
     results.reserveCapacity(cases.count)
     for item in cases {
-        let started = CFAbsoluteTimeGetCurrent()
-        let hypothesis = transcriber.transcribe(item.samples,
-                                                lang: item.language,
-                                                contextTitle: item.contextTitle,
-                                                contextText: item.contextText,
-                                                contextScore: score) ?? ""
-        let latency = CFAbsoluteTimeGetCurrent() - started
+        let started = ProcessInfo.processInfo.systemUptime
+        let hypothesis = transcriber.transcribe(item.samples, lang: item.language, contextTitle: item.contextTitle,
+                                                 contextText: item.contextText, contextScore: score,
+                                                 vocabulary: terms) ?? ""
+        let latency = ProcessInfo.processInfo.systemUptime - started
         let refWords = normalizeWords(item.reference)
         let hypWords = normalizeWords(hypothesis)
         let wordEdits = editDistance(refWords, hypWords)
@@ -136,8 +152,12 @@ func runBench(_ args: [String]) -> Never {
     }
 
     printSummary(results)
-    fflush(stdout)
-    exit(0)
+    let times = results.map(\.latency).sorted()
+    let duration = times.reduce(0, +)
+    let audio = results.map(\.audioSeconds).reduce(0, +)
+    func percentile(_ p: Double) -> Double { times[Int(ceil(p * Double(times.count))) - 1] * 1000 }
+    print(String(format: "Audio %.2fs, processing %.2fs, p50 %.1f ms, p95 %.1f ms, %.2fx realtime, %.2f clips/s",
+                 audio, duration, percentile(0.50), percentile(0.95), audio / duration, Double(times.count) / duration))
 }
 
 private func printSummary(_ results: [BenchmarkResult]) {
@@ -439,35 +459,6 @@ private func addNoise(_ samples: [Float], snrDB: Double, seed: UInt64) -> [Float
 
 // MARK: - Metrics
 
-private func normalizeWords(_ text: String) -> [String] {
-    let lowered = text.lowercased()
-    var cleaned = ""
-    for scalar in lowered.unicodeScalars {
-        if CharacterSet.alphanumerics.contains(scalar) || scalar == "'" {
-            cleaned.unicodeScalars.append(scalar)
-        } else {
-            cleaned.append(" ")
-        }
-    }
-    return cleaned.split(whereSeparator: { $0 == " " }).map(String.init)
-}
-
 private func normalizeCharacters(_ text: String) -> String {
     normalizeWords(text).joined()
-}
-
-private func editDistance<T: Equatable>(_ a: [T], _ b: [T]) -> Int {
-    if a.isEmpty { return b.count }
-    if b.isEmpty { return a.count }
-    var previous = Array(0...b.count)
-    var current = [Int](repeating: 0, count: b.count + 1)
-    for i in 1...a.count {
-        current[0] = i
-        for j in 1...b.count {
-            let cost = a[i - 1] == b[j - 1] ? 0 : 1
-            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
-        }
-        swap(&previous, &current)
-    }
-    return previous[b.count]
 }

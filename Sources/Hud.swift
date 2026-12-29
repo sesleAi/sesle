@@ -10,15 +10,6 @@ final class RecordingHUD {
     private var mode: Mode = .hidden
     private var timer: Timer?
 
-    var dotted: Bool {
-        get { view.dotted }
-        set {
-            view.dotted = newValue
-            UserDefaults.standard.set(newValue, forKey: "dottedWaveform")
-            view.needsDisplay = true
-        }
-    }
-
     init() {
         let size = NSSize(width: 52, height: 28)
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -33,7 +24,6 @@ final class RecordingHUD {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         view = HUDView(frame: NSRect(origin: .zero, size: size))
-        view.dotted = UserDefaults.standard.object(forKey: "dottedWaveform") as? Bool ?? true
         panel.contentView = view
         position()
     }
@@ -136,7 +126,6 @@ final class HUDView: NSView {
     var wave = VoiceWave()
     var reduceMotion = false
     var attached = false
-    var dotted = true
     // The middle responds first. Short, unequal delays on either side
     // let each syllable travel outwards without a synthetic oscillation.
     private let delays = [5, 3, 1, 0, 2, 4, 6]
@@ -175,14 +164,9 @@ final class HUDView: NSView {
             let width: CGFloat = 2.5 + (isDot ? blend * (0.5 + pulse) : 0)
             let height = width + (1 - blend) * amplitude * (peaks[i] - 2.5)
             let x = center + offset * 4
-            let rect = NSRect(x: x - width / 2, y: bounds.midY - height / 2, width: width, height: height)
             let alpha = isDot ? 1 - blend * 0.6 * (1 - pulse) : 1 - blend
             colors[i].withAlphaComponent(alpha).setFill()
-            if dotted {
-                drawColumn(x: x, width: width, extent: (height - width) / 2, color: colors[i], alpha: alpha)
-            } else {
-                NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
-            }
+            drawColumn(x: x, width: width, extent: (height - width) / 2, color: colors[i], alpha: alpha)
         }
     }
 

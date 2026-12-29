@@ -17,7 +17,7 @@ fi
 
 mkdir -p "$APP/Contents/MacOS" "$RES/models"
 
-xcrun swiftc -O -swift-version 5 \
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx15.0 \
   -import-objc-header "$ROOT/Sources/bridging.h" \
   -Xcc -I"$TINYASR/include" \
   -L "$TINYASR/target/release" -ltinyasr \

@@ -31,6 +31,9 @@ enum CaretSpacing {
               let focusedRef = focusedRef else { return nil }
         let focused = focusedRef as! AXUIElement
 
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(focused, kAXSubroleAttribute as CFString, &subrole)
+        guard subrole as? String != kAXSecureTextFieldSubrole else { return nil }
         var rangeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
               let rangeVal = rangeRef else { return nil }
@@ -59,6 +62,9 @@ enum CaretSpacing {
               let focusedRef = focusedRef else { return nil }
         let focused = focusedRef as! AXUIElement
 
+        var subrole: CFTypeRef?
+        AXUIElementCopyAttributeValue(focused, kAXSubroleAttribute as CFString, &subrole)
+        guard subrole as? String != kAXSecureTextFieldSubrole else { return nil }
         var rangeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
               let rangeVal = rangeRef else { return nil }

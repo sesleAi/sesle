@@ -12,6 +12,8 @@ final class HotkeyMonitor {
     var onOptionUp: (() -> Void)?
     /// Option held and another key or modifier pressed: cancel the dictation.
     var onCancel: (() -> Void)?
+    /// Cancel edit tracking on shortcuts such as paste and undo.
+    var onDiscardCorrection: (() -> Void)?
     /// Any user typing or click outside a dictation (ends paste continuation).
     var onUserInput: (() -> Void)?
 
@@ -74,6 +76,9 @@ final class HotkeyMonitor {
             DispatchQueue.main.async { [weak self] in self?.onUserInput?() }
         } else if type == .keyDown {
             if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return }
+            if event.flags.contains(.maskCommand) {
+                DispatchQueue.main.async { [weak self] in self?.onDiscardCorrection?() }
+            }
             if altDown {
                 altDown = false
                 DispatchQueue.main.async { [weak self] in self?.onCancel?() }

@@ -60,7 +60,11 @@ func runBench(_ args: [String]) -> Never {
     let modelDir = executable.deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Resources/models")
     let threads = UInt32(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount)))
-    let transcriber = Transcriber(modelPath: modelDir.appendingPathComponent("model.tzf").path,
+    guard let pack = ModelPacks(directory: modelDir).file(for: "en") else {
+        fputs("benchmark: no English model in the bundle\n", stderr)
+        exit(1)
+    }
+    let transcriber = Transcriber(modelPath: pack.path,
                                   vadPath: modelDir.appendingPathComponent("silero_vad.onnx").path,
                                   paraPath: modelDir.appendingPathComponent("tinypar.tpar").path,
                                   threads: threads, beam: beam)
@@ -82,7 +86,7 @@ func runBench(_ args: [String]) -> Never {
     } else {
         do {
             let dir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("tinydictate-bench-\(getpid())")
+                .appendingPathComponent("sesle-bench-\(getpid())")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             tempDir = dir
             cases = try generateSyntheticCases(in: dir, maxVoices: maxVoices)
@@ -99,7 +103,7 @@ func runBench(_ args: [String]) -> Never {
         exit(1)
     }
 
-    print("Tiny Dictate accuracy benchmark")
+    print("Sesle accuracy benchmark")
     print("cases: \(cases.count)  beam: \(beam)  context score: \(score > 0 ? String(format: "%.2f", score) : "default")")
     print("")
     for hints in (compare && !terms.isEmpty ? [[], terms] : [terms]) {
@@ -229,8 +233,8 @@ private func generateSyntheticCases(in dir: URL, maxVoices: Int) throws -> [Benc
                       userInfo: [NSLocalizedDescriptionKey: "no English say voices found"])
     }
     let sentences: [(String, String)] = [
-        ("proper-name-1", "TinyDictate turns speech into text on your Mac."),
-        ("proper-name-2", "Caliper Dynamics is building tools for engineers."),
+        ("proper-name-1", "Sesle turns speech into text on your Mac."),
+        ("proper-name-2", "Omniversel is building tools for engineers."),
         ("technical", "We shipped the new SwiftUI interface for Xcode yesterday."),
         ("notch", "Ship it before the notch blocks the menu bar."),
         ("general-1", "Please review the pull request and merge it after the tests pass."),

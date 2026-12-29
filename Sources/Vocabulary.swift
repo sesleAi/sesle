@@ -10,6 +10,8 @@ final class Vocabulary {
         var observations: Int
         var lastSeen: Date
         var repeats: Int = 0
+        /// Missing in entries saved before Turkish learning; those are English.
+        var language: String? = nil
     }
 
     private let defaults: UserDefaults
@@ -19,6 +21,10 @@ final class Vocabulary {
     static let hintLimit = 32
     static let threshold = 3
     private(set) var entries: [String: Entry] = [:]
+    /// The language of the dictation being corrected.
+    var language = "en"
+
+    static func learns(_ language: String) -> Bool { ["en", "tr"].contains(language) }
     // A process-local hash lets us reward consistent corrections without
     // keeping the misrecognition or using a persistent identifier for it.
     private var previousSource: [String: Int] = [:]
@@ -71,7 +77,7 @@ final class Vocabulary {
     }
 
     func hints(for language: String, context: String = "") -> [String] {
-        let learned = learningEnabled && language == "en"
+        let learned = learningEnabled && Self.learns(language)
         let now = clock()
         let words = context.lowercased().split { $0.isWhitespace }.map {
             String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".,:;!?()[]{}\""))
@@ -83,7 +89,8 @@ final class Vocabulary {
             }
         }
         var ranked: [(entry: Entry, score: Double)] = []
-        for (id, entry) in entries where entry.manual || (learned && entry.observations >= Self.threshold) {
+        for (id, entry) in entries where entry.manual ||
+            (learned && entry.language ?? "en" == language && entry.observations >= Self.threshold) {
             let boost = phrases.contains(id) ? 4.0 : 0
             ranked.append((entry, importance(entry, at: now) + boost))
         }
@@ -147,6 +154,7 @@ final class Vocabulary {
         var item = entries[id] ?? Entry(term: term, manual: false, observations: 0, lastSeen: now)
         item.observations += 1
         item.lastSeen = now
+        item.language = language
         if let source {
             let fingerprint = source.lowercased().hashValue
             if previousSource[id] == fingerprint { item.repeats += 1 }
@@ -164,6 +172,25 @@ final class Vocabulary {
         persist()
     }
 
+    // "on" (ten) and "bin" (thousand) are left out: they are common English words.
+    private static let turkishProtected: Set<String> = [
+        "değil", "yok", "hayır", "hiç", "hiçbir", "asla", "sakın", "sıfır", "bir", "iki", "üç", "dört", "beş",
+        "altı", "yedi", "sekiz", "dokuz", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen",
+        "doksan", "yüz", "milyon", "milyar", "yarım", "buçuk", "çeyrek", "artı", "eksi",
+    ]
+
+    /// "geldi" → "gelmedi" changes the meaning, not the spelling.
+    static func flipsTurkishNegation(_ a: String, _ b: String) -> Bool {
+        let locale = Locale(identifier: "tr_TR")
+        let one = Array(a.lowercased(with: locale)), two = Array(b.lowercased(with: locale))
+        let short = one.count < two.count ? one : two, long = one.count < two.count ? two : one
+        guard long.count == short.count + 2, short.count >= 3 else { return false }
+        for i in 2...short.count where long[i] == "m" && "aeıiuü".contains(long[i + 1]) {
+            if Array(long[..<i]) + Array(long[(i + 2)...]) == short { return true }
+        }
+        return false
+    }
+
     private static func protectedWords(_ text: String) -> [String] {
         let words = normalizeWords(text.replacingOccurrences(of: "’", with: "'"))
         return words.filter { $0.contains(where: \.isNumber) || $0.hasSuffix("n't") ||
@@ -171,7 +198,7 @@ final class Vocabulary {
              "three", "four", "five", "six", "seven", "eight", "nine", "ten", "hundred", "thousand",
              "million", "billion", "plus", "minus", "eleven", "twelve", "thirteen", "fourteen",
              "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
-             "fifty", "sixty", "seventy", "eighty", "ninety"].contains($0) }
+             "fifty", "sixty", "seventy", "eighty", "ninety"].contains($0) || turkishProtected.contains($0) }
     }
 
     typealias Change = (source: String, term: String)
@@ -187,7 +214,8 @@ final class Vocabulary {
         }
         let before = tokens(original), after = tokens(edited)
         guard !before.isEmpty, !after.isEmpty, before != after else { return [] }
-        let sensitive: Set<String> = ["password", "passcode", "secret", "token", "credential", "apikey", "otp", "bearer"]
+        let sensitive: Set<String> = ["password", "passcode", "secret", "token", "credential", "apikey", "otp", "bearer",
+                                      "şifre", "şifrem", "şifresi", "parola", "parolam", "parolası"]
         for text in [original, edited] {
             let words = normalizeWords(text)
             guard sensitive.isDisjoint(with: words),
@@ -236,7 +264,7 @@ final class Vocabulary {
                 word.allSatisfy { $0.isLetter || "-'’+#".contains($0) }
         }
         guard (2...40).contains(term.count), old.allSatisfy(safeWord), new.allSatisfy(safeWord),
-              protectedWords(source) == protectedWords(term) else { return nil }
+              protectedWords(source) == protectedWords(term), !flipsTurkishNegation(source, term) else { return nil }
         if old.startIndex == 0, old.count == 1, new.count == 1,
            source.lowercased() == term.lowercased(), source.dropFirst() == term.dropFirst() {
             return nil

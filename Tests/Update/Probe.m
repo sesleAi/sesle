@@ -23,7 +23,7 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSBundle *bundle = NSBundle.mainBundle;
-        if (![bundle.bundleIdentifier hasPrefix:@"org.example.TinyDictateTest."]) return 1;
+        if (![bundle.bundleIdentifier hasPrefix:@"org.example.SesleTest."]) return 1;
         if ([[bundle objectForInfoDictionaryKey:@"CFBundleVersion"] isEqual:@"2"]) {
             NSString *path = [[bundle.bundlePath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"relaunched"];
             if ([NSUserDefaults.standardUserDefaults boolForKey:@"testPreference"]) {

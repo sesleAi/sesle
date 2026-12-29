@@ -1,6 +1,6 @@
 import Foundation
 
-let suite = "TinyDictateModelTest." + UUID().uuidString
+let suite = "SesleModelTest." + UUID().uuidString
 let defaults = UserDefaults(suiteName: suite)!
 defer { defaults.removePersistentDomain(forName: suite) }
 precondition(SpeechModel.selected(for: "en", defaults: defaults) == .tiny)
@@ -16,7 +16,7 @@ if #available(macOS 26, *) {
     precondition(unavailable.used == .tiny && unavailable.text == "fallback")
     if let locale = await AppleSpeech.installed("en") {
         print("Testing Apple Speech", locale.identifier)
-        for terms in [[], ["TinyDictate", "ASR"]] {
+        for terms in [[], ["Sesle", "ASR"]] {
             let result = await SpeechModel.apple.recognize(samples, language: "en", terms: terms) { "unexpected fallback" }
             print(result.used.rawValue, result.text)
             precondition(result.used == .apple && result.text.lowercased().contains("test"))

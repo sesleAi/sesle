@@ -9,10 +9,13 @@ struct Continuation {
 
     /// `next` joined onto the previous paste when `revision` is still the
     /// same input session; `nil` means the paste stands alone.
-    func join(revision: Int, next: String) -> String? {
+    func join(revision: Int, next: String, language: String = "en") -> String? {
         guard let previous = previous, previous.revision == revision else { return nil }
-        return Self.join(previous.text, next)
+        return Self.join(previous.text, next, language)
     }
+
+    /// True while nothing has happened since the last paste.
+    func isLive(revision: Int) -> Bool { previous?.revision == revision }
 
     mutating func record(revision: Int, inserted: String) {
         previous = (revision, inserted)
@@ -22,9 +25,10 @@ struct Continuation {
         previous = nil
     }
 
-    private static func join(_ previous: String, _ next: String) -> String {
-        let sentenceStart = endsSentence(previous)
-        var joined = setInitialCase(next, uppercase: sentenceStart)
+    private static func join(_ previous: String, _ next: String, _ language: String) -> String {
+        let sentenceStart = endsSentence(previous) || previous.last?.isNewline == true
+        var joined = next.first?.isNewline == true ? next
+            : setInitialCase(next, uppercase: sentenceStart, language: language)
         if let prev = previous.last, let first = joined.first, needsJoinSpace(previous: prev, first: first) {
             joined.insert(" ", at: joined.startIndex)
         }
@@ -50,15 +54,15 @@ struct Continuation {
     private static func isOpening(_ c: Character) -> Bool { "([{“".contains(c) }
     private static func isClosing(_ c: Character) -> Bool { ",.?!;:)]}”".contains(c) }
 
-    private static func setInitialCase(_ text: String, uppercase: Bool) -> String {
+    private static func setInitialCase(_ text: String, uppercase: Bool, language: String) -> String {
         guard let (index, character) = text.enumerated().first(where: { $0.element.isLetter }) else {
             return text
         }
         if uppercase && character.isLowercase {
-            return replaceCharacter(text, at: index, with: String(character).uppercased())
+            return replaceCharacter(text, at: index, with: String(character).uppercased(with: Locale(identifier: language)))
         }
-        if !uppercase && character.isUppercase && sentenceInitialWord(text, start: index) {
-            return replaceCharacter(text, at: index, with: String(character).lowercased())
+        if !uppercase && character.isUppercase && sentenceInitialWord(text, start: index, language: language) {
+            return replaceCharacter(text, at: index, with: String(character).lowercased(with: Locale(identifier: language)))
         }
         return text
     }
@@ -80,14 +84,19 @@ struct Continuation {
         "ou", "où", "parce", "pour", "puis", "puisque", "quand", "que", "qui", "sans", "si", "sinon",
         "sur", "un", "une",
     ]
+    private static let turkishClauseWords: Set<String> = [
+        "ama", "ancak", "bile", "çünkü", "da", "de", "eğer", "fakat", "gibi", "hatta", "hem", "için", "ile",
+        "ki", "lakin", "oysa", "sonra", "ve", "veya", "ya", "yani", "yoksa",
+    ]
     private static let elidedClauseWords: Set<String> = ["qu", "lorsqu", "puisqu", "jusqu"]
 
-    private static func sentenceInitialWord(_ text: String, start: Int) -> Bool {
+    private static func sentenceInitialWord(_ text: String, start: Int, language: String) -> Bool {
         let chars = Array(text)
         let word = String(chars[start...].prefix { $0.isLetter || $0 == "'" || $0 == "’" })
         // An all-caps word ("UN", "OR") is an acronym, not a capitalized word.
         if word.dropFirst().contains(where: { $0.isUppercase }) { return false }
-        let lower = word.lowercased()
+        let lower = word.lowercased(with: Locale(identifier: language))
+        if language == "tr" { return turkishClauseWords.contains(lower) }
         if let cut = lower.firstIndex(where: { $0 == "'" || $0 == "’" }) {
             return elidedClauseWords.contains(String(lower[..<cut]))
         }

@@ -17,10 +17,10 @@ mkdir feed stage
 xcrun swift "$root/Tests/Update/Fixture.swift" &
 fixture=$!
 app=Probe.app
-ditto "$root/build/TinyDictate.app" "$app"
-xcrun clang -fobjc-arc -F"$sdk" -framework AppKit -framework Sparkle -rpath @executable_path/../Frameworks "$root/Tests/Update/Probe.m" -o "$app/Contents/MacOS/TinyDictate"
+ditto "$root/build/Sesle.app" "$app"
+xcrun clang -fobjc-arc -F"$sdk" -framework AppKit -framework Sparkle -rpath @executable_path/../Frameworks "$root/Tests/Update/Probe.m" -o "$app/Contents/MacOS/Sesle"
 info="$app/Contents/Info.plist"
-plutil -replace CFBundleIdentifier -string "org.example.TinyDictateTest.$(uuidgen)" "$info"
+plutil -replace CFBundleIdentifier -string "org.example.SesleTest.$(uuidgen)" "$info"
 plutil -replace SUFeedURL -string http://127.0.0.1:48372/appcast.xml "$info"
 while [ ! -f public ]; do kill -0 "$fixture"; sleep .1; done
 plutil -replace SUPublicEDKey -string "$(cat public)" "$info"
@@ -41,7 +41,7 @@ python3 -m http.server 48372 --bind 127.0.0.1 --directory feed &
 server=$!
 sleep 1
 kill -0 "$server"
-"$app/Contents/MacOS/TinyDictate"
+"$app/Contents/MacOS/Sesle"
 for i in $(seq 1 100); do
     if [ -f relaunched ]; then
         codesign --verify --deep --strict "$app"

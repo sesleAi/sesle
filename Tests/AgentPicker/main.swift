@@ -7,7 +7,7 @@ let installed = integrations.installedAgents()
 for agents in [[CodingAgent.pi], CodingAgent.allCases, installed] where !agents.isEmpty {
     let dialog = NSAlert()
     dialog.messageText = "Set Up Agent Hooks"
-    dialog.informativeText = "Choose which agents share submitted prompts with Tiny Dictate for local correction checks. Tiny Dictate saves only vocabulary."
+    dialog.informativeText = "Choose which agents share submitted prompts with Sesle for local correction checks. Sesle saves only vocabulary."
     let view = AgentPicker(agents: agents, integrations: integrations)
     dialog.accessoryView = view
     dialog.addButton(withTitle: "Save")

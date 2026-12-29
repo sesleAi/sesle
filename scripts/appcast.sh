@@ -6,8 +6,8 @@ SDK=$(scripts/sparkle.sh)
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
 DIR=$(mktemp -d)
 trap 'rm -rf "$DIR"' EXIT
-cp "dist/TinyDictate-$VERSION.dmg" "$DIR/"
-"$SDK/bin/generate_appcast" --account com.caliperdynamics.TinyDictate --maximum-deltas 0 \
-    --download-url-prefix "https://github.com/caliperdynamics/TinyDictate/releases/download/v$VERSION/" "$DIR"
+cp "dist/Sesle-$VERSION.dmg" "$DIR/"
+"$SDK/bin/generate_appcast" --account dev.sesle.mac --maximum-deltas 0 \
+    --download-url-prefix "https://github.com/${SESLE_REPO:?set SESLE_REPO=owner/name}/releases/download/v$VERSION/" "$DIR"
 xcrun swift scripts/VerifyUpdate.swift "$DIR/appcast.xml"
 mv "$DIR/appcast.xml" dist/appcast.xml

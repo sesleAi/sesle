@@ -40,6 +40,9 @@ final class SetupWindow: NSWindow, NSWindowDelegate {
         }
     }
 
+    /// Updates stay off until this app has a feed of its own.
+    static let updatesConfigured = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
+
     static var needed: Bool {
         !UserDefaults.standard.bool(forKey: "setupComplete") || UserDefaults.standard.object(forKey: "setupResume") != nil
     }
@@ -51,7 +54,7 @@ final class SetupWindow: NSWindow, NSWindowDelegate {
         isReleasedWhenClosed = false
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
-        title = "Set Up Tiny Dictate"
+        title = "Set Up Sesle"
         delegate = self
         contentView = NSHostingView(rootView: SetupView(learning: learning, updater: updater,
             agents: agents, configure: configure, finish: { [weak self] in self?.close() }, model: model))
@@ -199,7 +202,7 @@ private struct SetupView: View {
             switch model.page {
             case 0:
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 94, height: 94)
-                heading("Tiny Dictate", "Hold Option (⌥), speak, then release to type.\nYour speech stays on this Mac.")
+                heading("Sesle", "Hold Option (⌥), speak, then release to type.\nYour speech stays on this Mac.")
                 TimelineView(.animation(minimumInterval: 1/24, paused: reduceMotion)) { tick in
                     Canvas { ctx, size in
                         let t = tick.date.timeIntervalSinceReferenceDate * 4
@@ -208,16 +211,16 @@ private struct SetupView: View {
                             let h = Int(level * sin(Double(x) * Double.pi / 34.0))
                             for y in -h...h {
                                 let dot = CGRect(x: x * 7, y: 28 + 7 * y, width: 5, height: 5)
-                                ctx.fill(Path(ellipseIn: dot), with: .color(Color(red: 1, green: 0.33 + Double(x)/70, blue: 0.13)))
+                                ctx.fill(Path(ellipseIn: dot), with: .color(Color(red: 0.05, green: 0.55 + Double(x)/110, blue: 0.62 + Double(x)/140)))
                             }
                         }
                     }
                 }.frame(width: 243, height: 61).padding(.top, 24)
             case 1:
-                heading("Allow dictation", "The microphone captures your voice. Shortcut access lets\nTiny Dictate listen for Option and paste your words.")
+                heading("Allow dictation", "The microphone captures your voice. Shortcut access lets\nSesle listen for Option and paste your words.")
                 VStack(spacing: 4) {
                     Label("Dictation stays on your Mac", systemImage: "lock.fill").font(.headline)
-                    Text("Tiny Dictate never uploads your audio, transcripts or vocabulary.")
+                    Text("Sesle never uploads your audio, transcripts or vocabulary.")
                         .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.padding(.top, 14)
                 VStack(spacing: 14) {
@@ -241,14 +244,14 @@ private struct SetupView: View {
                     }
                 }.padding(16).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 14)).padding(.top, 18)
                 if model.awaitingApproval {
-                    Text("Enable Tiny Dictate in \(Permissions.listName).\nTiny Dictate restarts automatically after approval.").multilineTextAlignment(.center).padding(.top, 12)
+                    Text("Enable Sesle in \(Permissions.listName).\nSesle restarts automatically after approval.").multilineTextAlignment(.center).padding(.top, 12)
                 } else if !model.shortcut {
-                    Text("Enable Tiny Dictate in \(Permissions.listName).").font(.callout).padding(.top, 12)
+                    Text("Enable Sesle in \(Permissions.listName).").font(.callout).padding(.top, 12)
                 }
             case 2:
                 heading("Make it yours", "Change these options anytime in the menu bar.")
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("Learn vocabulary from English corrections", isOn: Binding(get: { learning }, set: { learning = $0; model.objectWillChange.send() }))
+                    Toggle("Learn vocabulary from my corrections", isOn: Binding(get: { learning }, set: { learning = $0; model.objectWillChange.send() }))
                     if learning {
                         Text("Saved locally. Standard text fields require Accessibility access.").font(.caption).foregroundStyle(.secondary)
                         if !agents.isEmpty {
@@ -261,9 +264,11 @@ private struct SetupView: View {
                         Button("Approve in Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     }
                     if !model.problem.isEmpty { Text(model.problem).font(.caption).foregroundStyle(.red) }
-                    Toggle("Automatically check for updates on GitHub", isOn: Binding(
-                        get: { updater.automaticallyChecksForUpdates },
-                        set: { updater.automaticallyChecksForUpdates = $0; model.objectWillChange.send() }))
+                    if SetupWindow.updatesConfigured {
+                        Toggle("Automatically check for updates on GitHub", isOn: Binding(
+                            get: { updater.automaticallyChecksForUpdates },
+                            set: { updater.automaticallyChecksForUpdates = $0; model.objectWillChange.send() }))
+                    }
                 }.toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
             default:
                 if model.ready {
@@ -272,7 +277,7 @@ private struct SetupView: View {
                         .frame(height: 106).background(.background, in: RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(.secondary.opacity(0.35)))
                         .padding(.vertical, 18).onAppear { focused = true }
-                    Text("Find Tiny Dictate in your menu bar.").foregroundStyle(.secondary)
+                    Text("Find Sesle in your menu bar.").foregroundStyle(.secondary)
                 } else {
                     heading("Finish setting up dictation", "The microphone and Option shortcut must both be ready before you can try dictation.")
                     Button("Review Permissions") { model.page = 1 }.padding(.top, 18)
@@ -285,12 +290,12 @@ private struct SetupView: View {
                     else { model.page -= 1 }
                 }.buttonStyle(.plain)
                 Spacer()
-                ForEach(0..<4) { i in Circle().fill(i == model.page ? Color.orange : .secondary.opacity(0.3)).frame(width: 6, height: 6) }
+                ForEach(0..<4) { i in Circle().fill(i == model.page ? Color.teal : .secondary.opacity(0.3)).frame(width: 6, height: 6) }
                 Spacer()
                 Button(model.page == 3 ? "Finish" : "Continue") {
                     if model.page == 3 { finish() }
                     else { model.page += 1 }
-                }.buttonStyle(.borderedProminent).controlSize(.large).tint(.orange)
+                }.buttonStyle(.borderedProminent).controlSize(.large).tint(.teal)
                     .disabled(model.canFinishLater)
             }
         }.padding(.horizontal, 40).padding(.vertical, 26).frame(width: 520, height: 430)

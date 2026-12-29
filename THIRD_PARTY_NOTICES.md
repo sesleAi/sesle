@@ -1,32 +1,34 @@
-# Third-party notices
+# Notices
 
-Tiny Dictate is licensed under the GNU General Public License, version 3 or later (see `LICENSE`).
-Its corresponding source code is this repository: https://github.com/caliperdynamics/TinyDictate
+Sesle is licensed under the GNU General Public License, version 3 or later (see `LICENSE`).
+
+## Tiny Dictate
+
+Sesle is a modified version of [Tiny Dictate 0.2.3](https://github.com/caliperdynamics/TinyDictate)
+by Caliper Dynamics (commit c811dd7), licensed under the GNU GPL v3.0 or later. Modified from
+29 December 2026: Turkish as the main language, several model packs, Turkish voice commands, Turkish
+correction learning, a new name, icon and colors, and updates switched off. Sesle is not made,
+endorsed or supported by Caliper Dynamics.
 
 ## tinyasr
 
-Tiny Dictate links [tinyasr](https://github.com/dkaraush/tinyasr) statically and bundles its model files
-(`model.tzf` from `en-ru-uk`, `tinypar.tpar`).
+Sesle links [tinyasr](https://github.com/dkaraush/tinyasr) statically and bundles its models
+(`tr-az`, `en-es-it-pt`, `tinypar`).
 
-- License: GNU GPL v3.0 or later (`LICENSE`), with an additional permission for app-store distribution
-  (`LICENSES/tinyasr-LICENSE-EXCEPTION.md`).
-- Source code: https://github.com/dkaraush/tinyasr
-- The tinyasr models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0):
-  https://huggingface.co/datasets/espnet/yodas3
+- License: Apache License 2.0 (`LICENSES/tinyasr-LICENSE.txt`), as published at commit c2e03f2.
+- The models were trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3)
+  (ESPnet, CC BY 3.0).
 
 ## Silero VAD
 
-Voice activity detection uses [Silero VAD](https://github.com/snakers4/silero-vad) (`silero_vad.onnx`).
-
-- License: MIT (`LICENSES/silero-vad-LICENSE.txt`).
-- Copyright (c) 2020-present Silero Team.
-
-## Apple frameworks
-
-Tiny Dictate uses Apple system frameworks (AppKit, AVFoundation, ApplicationServices, CoreGraphics).
+[Silero VAD](https://github.com/snakers4/silero-vad) detects speech. License: MIT
+(`LICENSES/silero-vad-LICENSE.txt`). Copyright (c) 2020-present Silero Team.
 
 ## Sparkle
 
-Tiny Dictate embeds [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1)
-for optional update checks and signed updates. The app includes the framework's license and
-third-party notices in `Contents/Resources/Licenses/Sparkle.txt`.
+[Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1) is embedded for
+updates. Its license and notices are in `Contents/Resources/Licenses/Sparkle.txt`.
+
+## Apple frameworks
+
+Sesle uses AppKit, AVFoundation, ApplicationServices and CoreGraphics.

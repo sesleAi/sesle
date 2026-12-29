@@ -37,6 +37,18 @@ enum Paster {
         return true
     }
 
+    /// ⌘Z in the front app, to take back the paste that was just made.
+    static func undo() {
+        guard Permissions.granted else { return }
+        let src = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: src, virtualKey: 6, keyDown: down) // kVK_ANSI_Z
+            event?.flags = .maskCommand
+            event?.setIntegerValueField(.eventSourceUserData, value: HotkeyMonitor.syntheticMarker)
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+
     static func copy(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()

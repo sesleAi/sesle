@@ -36,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var state: State = .idle
     private var hotkeyActive = false
-    private var lang: String = "en"
+    private var lang: String = "tr"
+    private var packs = ModelPacks(files: [])
     private var lastTranscript: String?
     private var languageMenu: NSMenu!
     private var microphoneMenu: NSMenu!
@@ -72,37 +73,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        updater.startUpdater()
+        if SetupWindow.updatesConfigured { updater.startUpdater() }
         if SetupWindow.needed { showSetup() }
 
-        // Load the model off the main thread so the icon appears immediately.
+        packs = ModelPacks(directory: modelDir)
+        let saved = UserDefaults.standard.string(forKey: "lang") ?? ""
+        guard let first = packs.languages.first else {
+            state = .noModel
+            setTitle("T?")
+            return
+        }
+        lang = packs.languages.contains(saved) ? saved : first
+        populateLanguages(packs.languages)
+        loadModel()
+    }
+
+    /// Loads the pack for `lang` off the main thread, so the icon appears at once.
+    private func loadModel() {
+        guard let file = packs.file(for: lang) else { return }
+        transcriber = nil
+        updateMenuState()
         let dir = modelDir
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let threads = Self.performanceCores()
-            let envBeam = UInt32(ProcessInfo.processInfo.environment["TINYDICTATE_BEAM"] ?? "")
-            let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,
+            let envBeam = UInt32(ProcessInfo.processInfo.environment["SESLE_BEAM"] ?? "")
+            let t = Transcriber(modelPath: file.path,
                                 vadPath: dir.appendingPathComponent("silero_vad.onnx").path,
                                 paraPath: dir.appendingPathComponent("tinypar.tpar").path,
                                 threads: threads, beam: envBeam ?? 16)
             let langs = t.languages
             DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                Log.write("model loaded langs=\(langs)")
-                guard !langs.isEmpty else {
+                // The language may have changed again while this pack was loading.
+                guard let self = self, self.packs.file(for: self.lang) == file else { return }
+                Log.write("model loaded pack=\(file.lastPathComponent) langs=\(langs)")
+                guard langs.contains(self.lang) else {
                     self.state = .noModel
                     self.setTitle("T?")
                     return
                 }
                 self.transcriber = t
-                if UserDefaults.standard.string(forKey: "lang") == nil {
-                    self.lang = langs.contains("en") ? "en" : langs[0]
-                } else {
-                    self.lang = UserDefaults.standard.string(forKey: "lang")!
-                }
-                if !langs.contains(self.lang) { self.lang = langs.contains("en") ? "en" : langs[0] }
                 Log.write("learning enabled=\(self.vocabulary.learningEnabled) axRead=\(CaretSpacing.canRead) language=\(self.lang) terms=\(self.vocabulary.entries.count)")
-                self.populateLanguages(langs)
-                self.startHotkey()
+                if self.monitor == nil { self.startHotkey() } else { self.updateMenuState() }
             }
         }
     }
@@ -149,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastItem.target = self
         lastItem.isEnabled = false
         lastItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-        permissionItem = menu.addItem(withTitle: "Allow Tiny Dictate…", action: #selector(openPermissionSettings), keyEquivalent: "")
+        permissionItem = menu.addItem(withTitle: "Allow Sesle…", action: #selector(openPermissionSettings), keyEquivalent: "")
         permissionItem.target = self
         permissionItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         menu.addItem(.separator())
@@ -166,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settings.submenu = settingsMenu
         menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "Quit Tiny Dictate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = menu.addItem(withTitle: "Quit Sesle", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
 
@@ -175,6 +186,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsMenu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languageMenu
         settingsMenu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphoneMenu
         settingsMenu.addItem(.separator())
+        let commands = settingsMenu.addItem(withTitle: "Turkish Voice Commands", action: #selector(toggleCommands(_:)), keyEquivalent: "")
+        commands.target = self
+        commands.state = commandsEnabled ? .on : .off
+        commands.toolTip = "“virgül”, “yeni satır”, “yeni paragraf”, “geri al”…"
         let learning = settingsMenu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
         learning.target = self
         learning.state = vocabulary.learningEnabled ? .on : .off
@@ -191,9 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsMenu.addItem(.separator())
         settingsMenu.addItem(withTitle: "Set Up Agent Hooks", action: nil, keyEquivalent: "").submenu = agentsMenu
         settingsMenu.addItem(.separator())
-        let check = settingsMenu.addItem(withTitle: "Check for Updates…",
-                                         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
-        check.target = updater
+        if SetupWindow.updatesConfigured {
+            let check = settingsMenu.addItem(withTitle: "Check for Updates…",
+                                             action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+            check.target = updater
+        }
         agentsMenu.delegate = self
         refreshAgents()
         statusItem.menu = menu
@@ -276,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func learningStatus(for bundle: String) -> String? {
         guard vocabulary.learningEnabled else { return "Automatic learning is off" }
-        guard lang == "en" else { return "Automatic learning requires English" }
+        guard Vocabulary.learns(lang) else { return "Automatic learning works in Turkish and English" }
         if bundle == "com.google.antigravity" && configuredAgents.contains(.antigravity) { return watch.status }
         if TerminalEdit.supported(bundle) {
             if !TerminalEdit.enabled { return "Terminal learning is off" }
@@ -284,6 +301,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return "Learning needs Accessibility access"
         }
         return watch.status
+    }
+
+    private var commandsEnabled: Bool { UserDefaults.standard.object(forKey: "voiceCommands") as? Bool ?? true }
+
+    @objc private func toggleCommands(_ sender: NSMenuItem) {
+        UserDefaults.standard.set(!commandsEnabled, forKey: "voiceCommands")
+        sender.state = commandsEnabled ? .on : .off
     }
 
     @objc private func toggleTerminal() {
@@ -357,7 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let dialog = makeAlert()
         dialog.messageText = "Set Up Agent Hooks"
-        dialog.informativeText = "Choose which agents share submitted prompts with Tiny Dictate for local correction checks. Tiny Dictate saves only vocabulary."
+        dialog.informativeText = "Choose which agents share submitted prompts with Sesle for local correction checks. Sesle saves only vocabulary."
         let picker = AgentPicker(agents: agents, integrations: integrations)
         dialog.accessoryView = picker
         dialog.addButton(withTitle: "Save")
@@ -403,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = original ?? ""
-        field.placeholderString = "SwiftUI or Caliper Dynamics"
+        field.placeholderString = "Omniversel or Beşiktaş"
         field.setAccessibilityLabel("Vocabulary term")
         var message = "Saved terms apply to your next dictation."
         while true {
@@ -544,8 +568,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectLanguage(_ sender: NSMenuItem) {
         guard let code = sender.representedObject as? String else { return }
         guard state != .recording && state != .transcribing else { return }
+        let reload = packs.file(for: code) != packs.file(for: lang)
         lang = code
         UserDefaults.standard.set(code, forKey: "lang")
+        if reload { loadModel() }
         for item in languageMenu.items { item.state = (item.representedObject as? String == code) ? .on : .off }
     }
 
@@ -591,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.image = title.hasPrefix("T") ? self.menuMark : nil
             button.imagePosition = .imageLeading
             button.title = button.image == nil ? title : String(title.dropFirst())
-            button.setAccessibilityLabel("TinyDictate " + button.title)
+            button.setAccessibilityLabel("Sesle " + button.title)
         }
     }
 
@@ -663,7 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.sounds.play("error")
                 self.setState(self.idleState)
                 self.setTitle(self.idleTitle)
-                self.alert("Microphone access is needed. Allow Tiny Dictate in System Settings › Privacy & Security › Microphone.")
+                self.alert("Microphone access is needed. Allow Sesle in System Settings › Privacy & Security › Microphone.")
                 return
             }
             do {
@@ -702,12 +728,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let lang = self.lang
-        let envScore = Float(ProcessInfo.processInfo.environment["TINYDICTATE_CONTEXT_SCORE"] ?? "") ?? 0
+        let envScore = Float(ProcessInfo.processInfo.environment["SESLE_CONTEXT_SCORE"] ?? "") ?? 0
         // The focused window's title biases recognition toward its names (via AX when available).
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = practice == nil && CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
         let contextText = practice == nil && CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
-        let learning = vocabulary.learningEnabled && lang == "en"
+        let learning = vocabulary.learningEnabled && Vocabulary.learns(lang)
         let terms = vocabulary.hints(for: lang, context: [contextTitle, contextText].compactMap { $0 }.joined(separator: " "))
         let revisionAtRelease = inputRevision
         let model = recordingModel
@@ -723,12 +749,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return text
         }
         Task { @MainActor [weak self] in
-            let text = await recognition.value
+            let heard = await recognition.value
             guard let self = self else { return }
+            self.vocabulary.language = lang
+            let result = self.commandsEnabled ? VoiceCommands.apply(heard, language: lang) : .text(heard)
             defer {
                 self.hud.update(mode: .hidden, level: 0)
                 self.setState(self.idleState)
                 self.setTitle(self.idleTitle)
+            }
+            // "Geri al" only takes back our own paste, and only while nothing else
+            // has happened since. Anywhere else it is ordinary text.
+            let text: String
+            switch result {
+            case .text(let edited): text = edited
+            case .undo:
+                let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                if practice == nil, self.inputRevision == revisionAtRelease, !TerminalEdit.supported(bundle),
+                   self.continuation.isLive(revision: self.inputRevision) {
+                    Paster.undo()
+                    self.continuation.clear()
+                    return
+                }
+                text = heard
             }
             if let practice {
                 self.continuation.clear()
@@ -747,7 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // leading space if the caret asks for it.
                 let revision = self.inputRevision
                 var insertion = text
-                if let joined = self.continuation.join(revision: revision, next: text) {
+                if let joined = self.continuation.join(revision: revision, next: text, language: lang) {
                     insertion = joined
                 } else if CaretSpacing.canRead,
                           let previous = CaretSpacing.charBeforeCaret(pid: frontPid),
@@ -830,7 +873,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func alert(_ message: String) {
         let a = makeAlert()
-        a.messageText = "Tiny Dictate"
+        a.messageText = "Sesle"
         a.informativeText = message
         a.runModal()
     }
@@ -845,7 +888,11 @@ private func runSelfTest(path: String, lang: String) {
     var beam: UInt32 = 16
     if let i = CommandLine.arguments.firstIndex(of: "--beam"), i + 1 < args.count,
        let b = UInt32(args[i + 1]) { beam = b }
-    let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,
+    guard let pack = ModelPacks(directory: dir).file(for: lang) else {
+        fputs("no bundled model for \(lang)\n", stderr)
+        exit(2)
+    }
+    let t = Transcriber(modelPath: pack.path,
                         vadPath: dir.appendingPathComponent("silero_vad.onnx").path,
                         paraPath: dir.appendingPathComponent("tinypar.tpar").path,
                         threads: 4, beam: beam)
@@ -862,6 +909,11 @@ private func runSelfTest(path: String, lang: String) {
     let text = t.transcribe(samples, lang: lang) ?? ""
     fputs(String(format: "took %.2f s\n", Date().timeIntervalSince(start)), stderr)
     print(text)
+    // What would be typed, when it differs from what was heard.
+    switch VoiceCommands.apply(text, language: lang) {
+    case .undo: print("[undo]")
+    case .text(let edited): if edited != text { print("-> " + edited.debugDescription) }
+    }
 }
 
 let args = CommandLine.arguments
@@ -918,7 +970,7 @@ if args.count >= 2 && args[1] == "--jointest" {
     exit(0)
 }
 if args.count >= 3 && args[1] == "--selftest" {
-    var lang = "en"
+    var lang = "tr"
     if let i = args.firstIndex(of: "--lang"), i + 1 < args.count { lang = args[i + 1] }
     runSelfTest(path: args[2], lang: lang)
     exit(0)

@@ -5,7 +5,7 @@ import Darwin
 /// The command is silent on all paths so it cannot inject text into Codex.
 final class PromptHook {
     private static let directory = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Caches/TinyDictate-Hooks")
+        .appendingPathComponent("Library/Caches/Sesle-Hooks")
     static var path: String { path(for: .codex) }
     static func path(for agent: CodingAgent) -> String {
         directory.appendingPathComponent(agent.rawValue + ".sock").path

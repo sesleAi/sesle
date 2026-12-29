@@ -470,3 +470,51 @@ func testIndependentEdits() {
 
 testIndependentEdits()
 print("Independent edit alignment and vote tests passed")
+
+func testTurkish() {
+    func say(_ text: String) -> VoiceCommands.Result { VoiceCommands.apply(text, language: "tr") }
+    // The first group is what the tr-az model really returned for spoken samples.
+    check(say("Merhaba, virgül nasılsın? Soru işareti.") == .text("Merhaba, nasılsın?"), "comma and question mark")
+    check(say("Toplantı bitti, nokta, yarın görüşürüz.") == .text("Toplantı bitti. Yarın görüşürüz."), "full stop")
+    check(say("Birinci madde bütçe, yeni satır, ikinci madde takvim.") == .text("Birinci madde bütçe,\nİkinci madde takvim."), "new line")
+    check(say("Sayın Müdürüm, virgül yeni paragraf raporu ekte gönderiyorum.") ==
+        .text("Sayın Müdürüm,\n\nRaporu ekte gönderiyorum."), "letter")
+    for plain in ["Bu çok önemli bir nokta.", "Kafamda bir soru işareti var.", "Virgül koymayı unutma.",
+                  "Yeni satır ekle.", "Yeni, satır.", "Nokta.", "Raporu geri al dedim."] {
+        check(say(plain) == .text(plain), "literal: " + plain)
+    }
+    check(say("Merhaba. Virgül. Nasılsın?") == .text("Merhaba, nasılsın?"), "lowercase after comma")
+    check(say("Geldim. Virgül. Ankara'dan.") == .text("Geldim, Ankara'dan."), "keep names")
+    check(say("Gündem iki nokta üst üste bütçe.") == .text("Gündem: bütçe."), "colon")
+    check(say("Geri al.") == .undo && say("Bunu sil.") == .undo, "undo")
+    check(VoiceCommands.apply("Bitti, nokta.", language: "az") == .text("Bitti, nokta."), "Turkish only")
+
+    var c = Continuation()
+    c.record(revision: 0, inserted: "Tamam.")
+    check(c.join(revision: 0, next: "istanbul", language: "tr") == " İstanbul", "dotted capital")
+    c.record(revision: 0, inserted: "Geldim")
+    check(c.join(revision: 0, next: "Ve gördüm", language: "tr") == " ve gördüm", "clause word")
+    check(c.join(revision: 0, next: "\nYeni", language: "tr") == "\nYeni", "line break kept")
+    check(c.isLive(revision: 0) && !c.isLive(revision: 1), "live paste")
+
+    func term(_ a: String, _ b: String) -> String? { Vocabulary.correction(original: a, edited: b) }
+    check(term("Rapor omni verse için hazır", "Rapor Omniversel için hazır") == "Omniversel", "Turkish correction")
+    check(term("Toplantıya geldi dün", "Toplantıya gelmedi dün") == nil, "verb negation")
+    check(term("Bu doğru değil bence", "Bu doğru yani bence") == nil, "negation word")
+    check(term("Saat beş olsun", "Saat altı olsun") == nil, "numbers")
+    check(term("Yeni şifre defne olsun", "Yeni şifre Defne olsun") == nil, "secrets")
+
+    let name = "SesleTurkish." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    let v = Vocabulary(defaults: defaults)
+    v.language = "tr"
+    for _ in 0..<3 { v.record("Iğdır") }
+    check(Vocabulary(defaults: defaults).hints(for: "tr") == ["Iğdır"] && v.hints(for: "en").isEmpty, "learned per language")
+
+    let packs = ModelPacks(files: ["en-es-it-pt.tzf", "tr-az.tzf", "silero_vad.onnx"].map { URL(fileURLWithPath: "/m/" + $0) })
+    check(packs.languages == ["tr", "en", "es", "it", "pt", "az"], "Turkish first")
+    check(packs.file(for: "az")?.lastPathComponent == "tr-az.tzf" && packs.file(for: "ru") == nil, "pack lookup")
+}
+testTurkish()
+print("Turkish tests passed")

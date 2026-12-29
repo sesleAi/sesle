@@ -3,25 +3,21 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.kaustab.tinydictate</string>
+    <string>dev.sesle.mac</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon.icns</string>
     <key>CFBundleName</key>
-    <string>Tiny Dictate</string>
+    <string>Sesle</string>
     <key>CFBundleDisplayName</key>
-    <string>Tiny Dictate</string>
+    <string>Sesle</string>
     <key>CFBundleExecutable</key>
-    <string>TinyDictate</string>
+    <string>Sesle</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.3</string>
+    <string>0.1.0</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
-    <key>SUFeedURL</key>
-    <string>https://github.com/caliperdynamics/TinyDictate/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>RQo/5i4MNpJI6/CBj5fMP7xBw7qJPM8AqZvOuQvocMI=</string>
+    <string>1</string>
     <key>SUEnableAutomaticChecks</key>
     <false/>
     <key>LSMinimumSystemVersion</key>
@@ -29,7 +25,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Tiny Dictate records audio while you hold the Option key and transcribes it on this Mac.</string>
+    <string>Sesle records audio while you hold the Option key and transcribes it on this Mac.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

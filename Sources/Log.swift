@@ -1,10 +1,10 @@
 import Foundation
 
-/// Appends timestamped diagnostics to ~/Library/Logs/TinyDictate.log.
+/// Appends timestamped diagnostics to ~/Library/Logs/Sesle.log.
 enum Log {
     private static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/TinyDictate.log")
-    private static let queue = DispatchQueue(label: "com.kaustab.tinydictate.log")
+        .appendingPathComponent("Library/Logs/Sesle.log")
+    private static let queue = DispatchQueue(label: "dev.sesle.mac.log")
     private static let formatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

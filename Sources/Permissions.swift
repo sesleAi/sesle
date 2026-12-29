@@ -81,7 +81,7 @@ enum Permissions {
         task.arguments = [
             "-c",
             "pid=$1; while kill -0 \"$pid\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"",
-            "tinydictate-relaunch",
+            "sesle-relaunch",
             "\(pid)",
             bundle,
         ]
@@ -90,8 +90,8 @@ enum Permissions {
             exit(0)
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Restart Tiny Dictate manually"
-            alert.informativeText = "Quit Tiny Dictate from the menu bar, then open it again from Applications."
+            alert.messageText = "Restart Sesle manually"
+            alert.informativeText = "Quit Sesle from the menu bar, then open it again from Applications."
             alert.runModal()
         }
     }

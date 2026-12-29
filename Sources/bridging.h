@@ -1,1 +1,1 @@
-#include "../../tinyasr/include/tinyasr.h"
+#include "tinyasr.h"

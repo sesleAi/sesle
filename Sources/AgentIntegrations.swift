@@ -15,9 +15,9 @@ enum CodingAgent: String, CaseIterable {
 
     var event: String { self == .gemini ? "BeforeAgent" : "UserPromptSubmit" }
     var command: String {
-        let app = "/Applications/TinyDictate.app/Contents/MacOS/TinyDictate"
+        let app = "/Applications/Sesle.app/Contents/MacOS/Sesle"
         let args = self == .codex ? "--codex-hook" : "--agent-hook \(rawValue)"
-        let shell = #"if [ -S "$HOME/Library/Caches/TinyDictate-Hooks/\#(rawValue).sock" ] && [ -x \#(app) ]; then \#(app) \#(args); fi"#
+        let shell = #"if [ -S "$HOME/Library/Caches/Sesle-Hooks/\#(rawValue).sock" ] && [ -x \#(app) ]; then \#(app) \#(args); fi"#
         return self == .gemini ? shell + "; echo '{}'" : shell
     }
 }
@@ -36,8 +36,8 @@ struct AgentIntegrations {
         }
         switch agent {
         case .codex: return directory("CODEX_HOME", ".codex").appendingPathComponent("hooks.json")
-        case .pi: return directory("PI_CODING_AGENT_DIR", ".pi/agent").appendingPathComponent("extensions/tiny-dictate.ts")
-        case .antigravity: return home.appendingPathComponent(".gemini/config/plugins/tiny-dictate")
+        case .pi: return directory("PI_CODING_AGENT_DIR", ".pi/agent").appendingPathComponent("extensions/sesle.ts")
+        case .antigravity: return home.appendingPathComponent(".gemini/config/plugins/sesle")
         case .claude: return directory("CLAUDE_CONFIG_DIR", ".claude").appendingPathComponent("settings.json")
         case .gemini: return home.appendingPathComponent(".gemini/settings.json")
         }
@@ -79,7 +79,7 @@ struct AgentIntegrations {
         let url = location(agent)
         guard fm.fileExists(atPath: url.path) else { return false }
         switch agent {
-        case .pi: return fm.contentsEqual(atPath: url.path, andPath: resources.appendingPathComponent("tiny-dictate.ts").path)
+        case .pi: return fm.contentsEqual(atPath: url.path, andPath: resources.appendingPathComponent("sesle.ts").path)
         case .antigravity: return fm.contentsEqual(atPath: url.path, andPath: resources.appendingPathComponent("Antigravity").path)
         default:
             guard let data = try? Data(contentsOf: url),
@@ -103,16 +103,16 @@ struct AgentIntegrations {
             if agent == .pi {
                 if enabled {
                     try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try fm.copyItem(at: resources.appendingPathComponent("tiny-dictate.ts"), to: url)
+                    try fm.copyItem(at: resources.appendingPathComponent("sesle.ts"), to: url)
                 } else { try fm.removeItem(at: url) }
             } else {
                 guard let agy = executable("agy") else {
-                    throw NSError(domain: "TinyDictate", code: 1, userInfo: [NSLocalizedDescriptionKey: "Install the Antigravity CLI (agy) to manage its plugin."])
+                    throw NSError(domain: "Sesle", code: 1, userInfo: [NSLocalizedDescriptionKey: "Install the Antigravity CLI (agy) to manage its plugin."])
                 }
                 let process = Process()
                 process.executableURL = agy
                 process.arguments = enabled ? ["plugin", "install", resources.appendingPathComponent("Antigravity").path]
-                                            : ["plugin", "uninstall", "tiny-dictate"]
+                                            : ["plugin", "uninstall", "sesle"]
                 process.environment = environment.merging(["HOME": home.path]) { _, new in new }
                 process.standardInput = FileHandle.nullDevice
                 process.standardOutput = FileHandle.nullDevice
@@ -120,7 +120,7 @@ struct AgentIntegrations {
                 try process.run()
                 process.waitUntilExit()
                 guard process.terminationStatus == 0, configured(agent) == enabled else {
-                    throw NSError(domain: "TinyDictate", code: 2, userInfo: [NSLocalizedDescriptionKey: "Antigravity could not update the plugin. Check your agy version."])
+                    throw NSError(domain: "Sesle", code: 2, userInfo: [NSLocalizedDescriptionKey: "Antigravity could not update the plugin. Check your agy version."])
                 }
             }
         } else {
@@ -163,7 +163,7 @@ struct AgentIntegrations {
         if exists {
             guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false,
                   try Data(contentsOf: url) == data else { throw CocoaError(.fileWriteFileExists) }
-            try fm.copyItem(at: url, to: folder.appendingPathComponent("\(url.lastPathComponent).tinydictate-\(UUID().uuidString).bak"))
+            try fm.copyItem(at: url, to: folder.appendingPathComponent("\(url.lastPathComponent).sesle-\(UUID().uuidString).bak"))
         }
         try result.write(to: url, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

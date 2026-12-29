@@ -41,7 +41,7 @@ final class Recorder {
         }
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0, let conv = AVAudioConverter(from: inFormat, to: outFormat) else {
-            throw NSError(domain: "TinyDictate", code: 1,
+            throw NSError(domain: "Sesle", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Cannot convert microphone format"])
         }
         // Highest-quality sample-rate conversion down to tinyasr's 16 kHz.

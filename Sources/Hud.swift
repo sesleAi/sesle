@@ -131,7 +131,7 @@ final class HUDView: NSView {
     private let delays = [5, 3, 1, 0, 2, 4, 6]
     private let peaks: [CGFloat] = [7, 12, 16, 20, 14, 17, 8]
     private let colors = (0..<VoiceWave.count).map { i in
-        NSColor(srgbRed: 1, green: 0.39 + CGFloat(i) * 0.069, blue: 0.22, alpha: 1)
+        NSColor(srgbRed: 0.10, green: 0.70 + CGFloat(i) * 0.035, blue: 0.72 + CGFloat(i) * 0.03, alpha: 1)
     }
 
     func advance(transcribing: Bool, level: CGFloat) {

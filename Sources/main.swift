@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let vocabulary = Vocabulary()
     private let watch = CorrectionWatch()
     private let termsMenu = NSMenu()
-    private var learn: Bool { UserDefaults.standard.bool(forKey: "learnCorrections") }
     private let hud = RecordingHUD()
     private let sounds = Sounds()
     private var hudTimer: Timer?
@@ -145,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(micItem)
         let learning = menu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
         learning.target = self
-        learning.state = learn ? .on : .off
+        learning.state = vocabulary.learningEnabled ? .on : .off
         learning.toolTip = "Watch edits to English dictations for 20 seconds and store candidate terms locally. Requires Accessibility."
         let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
         terms.submenu = termsMenu
@@ -161,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         updateMenuState()
         termsMenu.removeAllItems()
-        if learn && !CaretSpacing.canRead {
+        if vocabulary.learningEnabled && !CaretSpacing.canRead {
             termsMenu.addItem(withTitle: "Learning needs Accessibility access", action: nil, keyEquivalent: "")
         }
         if vocabulary.counts.isEmpty {
@@ -179,8 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleLearning(_ sender: NSMenuItem) {
         watch.reset()
-        UserDefaults.standard.set(!learn, forKey: "learnCorrections")
-        sender.state = learn ? .on : .off
+        vocabulary.learningEnabled.toggle()
+        sender.state = vocabulary.learningEnabled ? .on : .off
     }
 
     @objc private func forget(_ sender: NSMenuItem) {
@@ -423,7 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
         let contextText = CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
-        let learning = learn && lang == "en"
+        let learning = vocabulary.learningEnabled && lang == "en"
         let terms = learning ? vocabulary.active : []
         let revisionAtRelease = inputRevision
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -459,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               SmartSpacing.needsLeadingSpace(previous: previous, text: text) {
                         insertion = " " + text
                     }
-                    let site = learning && self.learn && insertion.utf16.count <= 1000 ? PasteSite.current(frontPid) : nil
+                    let site = learning && self.vocabulary.learningEnabled && insertion.utf16.count <= 1000 ? PasteSite.current(frontPid) : nil
                     if Paster.paste(insertion) {
                         self.continuation.record(revision: revision, inserted: insertion)
                         if let site {

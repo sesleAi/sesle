@@ -15,11 +15,18 @@ final class Vocabulary {
         counts = defaults.dictionary(forKey: key) as? [String: Int] ?? [:]
     }
 
+    var learningEnabled: Bool {
+        get { defaults.object(forKey: "learnCorrections") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "learnCorrections") }
+    }
+
     var active: [String] {
-        counts.filter { $0.value >= 3 }.keys.sorted()
+        guard learningEnabled else { return [] }
+        return counts.filter { $0.value >= 3 }.keys.sorted()
     }
 
     func record(_ term: String) {
+        guard learningEnabled else { return }
         guard counts[term] != nil || counts.count < 32 else { return }
         counts[term] = min(3, (counts[term] ?? 0) + 1)
     }
@@ -58,8 +65,14 @@ final class Vocabulary {
         guard (3...40).contains(term.count) else { return nil }
         let source = old.joined().lowercased(), target = new.joined().lowercased()
         let spelling = source == target
-        let close = prefix + suffix >= 2 && min(source.count, target.count) >= 4 &&
-            abs(source.count - target.count) <= 1 && editDistance(Array(source), Array(target)) == 1
+        // Allow recognizer spelling and word-boundary errors such as
+        // “SwiftUINX code” → “SwiftUI and Xcode”. Require unchanged context.
+        let shorter = min(source.count, target.count)
+        let budget = old.count != new.count ? (shorter + 1) / 2 : shorter / 3
+        let close = prefix + suffix >= 2 && shorter >= 4 &&
+            abs(source.count - target.count) <= budget &&
+            (source.first == target.first || budget == 1) &&
+            editDistance(Array(source), Array(target)) <= budget
         guard spelling || close,
               !(prefix == 0 && old.count == 1 && new.count == 1 && spelling &&
                 old.first?.dropFirst() == new.first?.dropFirst()) else { return nil }

@@ -47,7 +47,7 @@ Tiny Dictate needs two permissions, granted once:
      consent screen (or add Tiny Dictate in `System Settings › Privacy & Security › System & App Protection
      Override` with the `+` button), then choose **Restart Tiny Dictate** from the app's alert or menu. macOS shows
      a broad warning screen on 27.3. Tiny Dictate uses this grant for the shortcut and paste.
-     Optional correction learning separately requires Accessibility read access.
+     Automatic correction learning separately requires Accessibility read access.
    - **macOS 27.0–27.2:** `System Settings › Privacy & Security › Device Control and Data Access` — switch Tiny
      Dictate on.
    - **macOS 15–26:** `System Settings › Privacy & Security › Accessibility` — switch Tiny Dictate on. The app
@@ -74,14 +74,15 @@ The menu-bar menu shows **Permission: Granted** when everything is in place, or 
 
 ### Personal vocabulary
 
-TinyASR handles all dictation. Correction learning is off by default.
+TinyASR handles all dictation. **Learn from Corrections** is on by default. Edit a mistaken
+word where you dictated it. Tiny Dictate learns from repeated edits without any dictionary setup.
+You can switch learning off in the menu bar. Your choice persists across updates.
 
 - **Learn from Corrections** needs Accessibility read access. In supported text fields, it verifies an English
   insertion and checks that range after you pause editing, for up to 20 seconds. Keep the caret in that
-  passage. Change spacing or capitalization (e.g. “tiny dictate” to “TinyDictate”), or correct one letter
-  in a word or phrase with at least four letters before and after the edit and at least two other words
-  unchanged. Changing apps, starting another
-  dictation, or using a Command shortcut cancels observation. Secure fields and unsupported ranges are skipped.
+  passage. Change spacing or capitalization (e.g. “tiny dictate” to “TinyDictate”), or fix a
+  similar word or short phrase with at least four letters and two other words unchanged in the passage.
+  Changing apps, starting another dictation, or using a Command shortcut cancels observation. Secure fields and unsupported ranges are skipped.
   Three qualifying edits across separate dictations activate a term. Edits can reflect changes of mind.
 - **Personal Vocabulary** lists up to 32 pending and active terms. Click any entry to forget it.
   Only the replacement and count are stored in local app preferences. Disabling learning stops both observation

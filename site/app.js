@@ -15,7 +15,7 @@ const EN = {
   h2n: "A small, fast model that knows its limits", f0: "voice recordings sent to a server", f1b: "31 MB", f1: "download size of the Turkish and Azerbaijani model",
   f2b: "7.5–7.9%", f2: "word error rate in TinyASR’s own Turkish tests (FLEURS and Common Voice 17)",
   limits: "It can be wrong with names and places, in noise and on very short sounds. Read an important text before you send it.",
-  h2m: "The Mac app is in its last tests", macP: "The first version is built and being tried on our own computers. The download and the source code will open here when that is done. It will be free and open source (GPL-3.0).",
+  h2m: "The Mac app is in its last tests", macP: "The first version is built and being tried on our own computers. The download will open here when that is done. It is free and open source: <a href=\"https://github.com/sesleAi/sesle\">the code is on GitHub</a>.",
   macN: "Needs an Apple silicon Mac with macOS 15 or later.",
   credit: "Sesle is a modified version of <a href=\"https://github.com/caliperdynamics/TinyDictate\">Tiny Dictate</a> by Caliper Dynamics and uses <a href=\"https://github.com/dkaraush/tinyasr\">TinyASR</a>. It is not affiliated with either.",
   privacy: "No account, no cookies, no ads. The microphone opens only when you start it.",

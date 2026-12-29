@@ -358,25 +358,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dialog = makeAlert()
         dialog.messageText = "Set Up Agent Hooks"
         dialog.informativeText = "Choose which agents share submitted prompts with Tiny Dictate for local correction checks. Tiny Dictate saves only vocabulary."
-        let options = NSStackView()
-        options.orientation = .vertical
-        options.alignment = .leading
-        options.spacing = 8
-        let buttons = agents.map { agent -> NSButton in
-            let button = NSButton(checkboxWithTitle: agent.name, target: nil, action: nil)
-            button.state = integrations.configured(agent) ? .on : .off
-            button.toolTip = integrations.location(agent).path
-            options.addArrangedSubview(button)
-            return button
-        }
-        options.frame.size = NSSize(width: 270, height: max(options.fittingSize.height, CGFloat(agents.count * 26)))
-        dialog.accessoryView = options
+        let picker = AgentPicker(agents: agents, integrations: integrations)
+        dialog.accessoryView = picker
         dialog.addButton(withTitle: "Save")
         dialog.addButton(withTitle: "Cancel")
         guard dialog.runModal() == .alertFirstButtonReturn else { return }
         var messages = [String]()
         var changed = [CodingAgent]()
-        for (agent, button) in zip(agents, buttons) {
+        for (agent, button) in zip(agents, picker.buttons) {
             let enabled = button.state == .on
             guard integrations.configured(agent) != enabled else { continue }
             do {

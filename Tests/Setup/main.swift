@@ -1,11 +1,9 @@
 import AppKit
-import Sparkle
 import SwiftUI
 
 if CommandLine.arguments.dropFirst() == ["--preflight-shortcut"] { exit(0) }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
 // The test app has a separate identifier. Exercise an actual restart without
 // requesting, granting or revoking any macOS permissions on the host.
 let defaults = UserDefaults.standard
@@ -23,7 +21,7 @@ var micAllowed = resuming
 var reportGrant: ((Bool) -> Void)?
 let model = SetupModel(listenerActive: { active }, checkPermission: { reportGrant = $0 },
                        needsRestart: true, microphone: { micAllowed ? .authorized : .denied })
-let window = SetupWindow(learning: .constant(true), updater: controller.updater, agents: [], model: model, configure: {})
+let window = SetupWindow(learning: .constant(true), agents: [], model: model, configure: {})
 app.activate(ignoringOtherApps: true)
 window.makeKeyAndOrderFront(nil)
 

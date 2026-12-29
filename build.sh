@@ -2,6 +2,7 @@
 # Build Sesle.app, linking the static tinyasr library.
 #   MODELS="tr-az en-es-it-pt"  model packs from tinyasr/models to bundle
 #   TINYASR=/path/to/tinyasr    use an existing checkout instead of the pinned one
+#   FULL=1                      unsandboxed app that pastes by itself (needs a much wider permission)
 set -eu
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -16,16 +17,14 @@ if [ ! -f "$TINYASR/target/release/libtinyasr.a" ]; then
   (cd "$TINYASR" && MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --release --features c-api)
 fi
 
-SDK=$("$ROOT/scripts/sparkle.sh")
-mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/MacOS" "$RES/models" "$RES/sounds" "$RES/Licenses"
-ditto "$SDK/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$RES/models" "$RES/sounds" "$RES/Licenses"
 
-xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx15.0 \
+xcrun swiftc ${FULL:+-D FULL} -O -swift-version 5 -target arm64-apple-macosx15.0 \
   -import-objc-header "$ROOT/Sources/bridging.h" \
   -Xcc -I"$TINYASR/include" \
   -L "$TINYASR/target/release" -ltinyasr \
-  -F"$SDK" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-  -framework AppKit -framework AVFoundation -framework ApplicationServices -framework CoreGraphics \
+  -framework AppKit -framework AVFoundation -framework ApplicationServices -framework CoreGraphics -framework Carbon \
   -o "$APP/Contents/MacOS/Sesle" \
   "$ROOT"/Sources/*.swift
 
@@ -33,7 +32,6 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$ROOT/Resources/Mark.svg" "$RES/"
 ditto "$ROOT/Resources/Integrations" "$RES/Integrations"
 cp "$ROOT"/Resources/sounds/*.wav "$RES/sounds/"
-cp "$SDK/LICENSE" "$RES/Licenses/Sparkle.txt"
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT"/LICENSES/* "$RES/Licenses/"
 
 for pack in $MODELS; do
@@ -47,5 +45,9 @@ if [ -z "$IDENTITY" ]; then
   echo "no signing identity; ad-hoc signing (macOS asks for permissions again after each rebuild)" >&2
   IDENTITY=-
 fi
-codesign --force --sign "$IDENTITY" --identifier dev.sesle.mac "$APP"
+if [ -n "${FULL:-}" ]; then
+  codesign --force --sign "$IDENTITY" --identifier dev.sesle.mac "$APP"
+else
+  codesign --force --options runtime --entitlements "$ROOT/Resources/Sesle.entitlements" --sign "$IDENTITY" --identifier dev.sesle.mac "$APP"
+fi
 echo "Built $APP (models: $MODELS)"

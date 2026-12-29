@@ -1,5 +1,4 @@
 import AppKit
-import Sparkle
 import SwiftUI
 import CoreAudio
 import Darwin
@@ -9,7 +8,9 @@ import Foundation
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var setup: SetupWindow?
     private var practiceReceiver: ((String) -> Void)?
-    private let updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+    private var shortcutKey: ShortcutKey?
+    private var shortcutDownAt: TimeInterval = 0
+    private let note = CopiedNote()
     private var statusItem: NSStatusItem!
     private var monitor: HotkeyMonitor!
     private let recorder = Recorder()
@@ -52,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Log.write("launch granted=\(Permissions.granted) split=\(Permissions.isSplit) list=\(Permissions.listName)")
+        Log.write("launch full=\(Edition.full)" + (Edition.full ? " granted=\(Permissions.granted) split=\(Permissions.isSplit) list=\(Permissions.listName)" : ""))
         watch.onStatus = { Log.write("learning status=\($0)") }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         buildMenu()
@@ -73,7 +74,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        if SetupWindow.updatesConfigured { updater.startUpdater() }
         if SetupWindow.needed { showSetup() }
 
         packs = ModelPacks(directory: modelDir)
@@ -112,8 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
                 self.transcriber = t
-                Log.write("learning enabled=\(self.vocabulary.learningEnabled) axRead=\(CaretSpacing.canRead) language=\(self.lang) terms=\(self.vocabulary.entries.count)")
-                if self.monitor == nil { self.startHotkey() } else { self.updateMenuState() }
+                Log.write("learning enabled=\(self.vocabulary.learningEnabled) language=\(self.lang) terms=\(self.vocabulary.entries.count)")
+                if self.monitor == nil && self.shortcutKey == nil { self.startHotkey() } else { self.updateMenuState() }
             }
         }
     }
@@ -153,10 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         // State is driven by the recorder and permission checks below.
         menu.autoenablesItems = false
-        toggleItem = menu.addItem(withTitle: "Start Dictation", action: #selector(toggleDictation), keyEquivalent: "")
+        toggleItem = menu.addItem(withTitle: L("Start Dictation", "Dikteye Başla"), action: #selector(toggleDictation), keyEquivalent: "")
         toggleItem.target = self
         toggleItem.isEnabled = false
-        lastItem = menu.addItem(withTitle: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
+        lastItem = menu.addItem(withTitle: L("Copy Last Transcript", "Son Yazıyı Kopyala"), action: #selector(copyLast), keyEquivalent: "")
         lastItem.target = self
         lastItem.isEnabled = false
         lastItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
@@ -164,32 +164,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         permissionItem.target = self
         permissionItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         menu.addItem(.separator())
-        let models = menu.addItem(withTitle: "Models", action: nil, keyEquivalent: "")
+        let models = menu.addItem(withTitle: L("Models", "Modeller"), action: nil, keyEquivalent: "")
         models.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
         models.submenu = modelsMenu
         modelsMenu.autoenablesItems = false
         modelsMenu.delegate = self
         refreshModels()
-        let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
+        let terms = menu.addItem(withTitle: L("Personal Vocabulary", "Kişisel Sözlük"), action: nil, keyEquivalent: "")
         terms.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
         terms.submenu = termsMenu
-        let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
+        let settings = menu.addItem(withTitle: L("Settings", "Ayarlar"), action: nil, keyEquivalent: "")
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settings.submenu = settingsMenu
         menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "Quit Sesle", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = menu.addItem(withTitle: L("Quit Sesle", "Sesle’den Çık"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
 
         languageMenu = NSMenu()
         microphoneMenu = NSMenu()
-        settingsMenu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languageMenu
-        settingsMenu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphoneMenu
+        settingsMenu.addItem(withTitle: L("Language", "Dil"), action: nil, keyEquivalent: "").submenu = languageMenu
+        settingsMenu.addItem(withTitle: L("Microphone", "Mikrofon"), action: nil, keyEquivalent: "").submenu = microphoneMenu
         settingsMenu.addItem(.separator())
-        let commands = settingsMenu.addItem(withTitle: "Turkish Voice Commands", action: #selector(toggleCommands(_:)), keyEquivalent: "")
+        let commands = settingsMenu.addItem(withTitle: L("Turkish Voice Commands", "Türkçe Sesli Komutlar"), action: #selector(toggleCommands(_:)), keyEquivalent: "")
         commands.target = self
         commands.state = commandsEnabled ? .on : .off
-        commands.toolTip = "“virgül”, “yeni satır”, “yeni paragraf”, “geri al”…"
+        commands.toolTip = "“virgül”, “yeni satır”, “yeni paragraf”…"
         let learning = settingsMenu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
         learning.target = self
         learning.state = vocabulary.learningEnabled ? .on : .off
@@ -206,10 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsMenu.addItem(.separator())
         settingsMenu.addItem(withTitle: "Set Up Agent Hooks", action: nil, keyEquivalent: "").submenu = agentsMenu
         settingsMenu.addItem(.separator())
-        if SetupWindow.updatesConfigured {
-            let check = settingsMenu.addItem(withTitle: "Check for Updates…",
-                                             action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
-            check.target = updater
+        if !Edition.full {
+            // These need the wider permission of the full edition.
+            for item in settingsMenu.items where item === learning || item === terminalToggle || item === terminalApp
+                || item.submenu === agentsMenu { settingsMenu.removeItem(item) }
+            while settingsMenu.items.last?.isSeparatorItem == true { settingsMenu.items.removeLast() }
         }
         agentsMenu.delegate = self
         refreshAgents()
@@ -238,21 +239,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             terminalApp.title = "Use Terminal Mode in \(name)"
             terminalApp.state = TerminalEdit.supported(bundle) ? .on : .off
             terminalApp.representedObject = bundle
-            terminalApp.isHidden = false
+            terminalApp.isHidden = !Edition.full
         }
         termPages.removeAll()
         termsMenu.removeAllItems()
-        let add = termsMenu.addItem(withTitle: "Add Term…", action: #selector(addTerm), keyEquivalent: "")
+        let add = termsMenu.addItem(withTitle: L("Add Term…", "Kelime Ekle…"), action: #selector(addTerm), keyEquivalent: "")
         add.target = self
         add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         termsMenu.addItem(.separator())
-        let status = learningStatus(for: front?.bundleIdentifier ?? "")
+        let status = Edition.full ? learningStatus(for: front?.bundleIdentifier ?? "") : nil
         termsMenu.supermenu?.items.first { $0.submenu === termsMenu }?.toolTip = status
         if !vocabulary.entries.isEmpty, let status, status.hasPrefix("No prompt received") {
             termsMenu.addItem(withTitle: status, action: nil, keyEquivalent: "")
         }
         if vocabulary.entries.isEmpty {
-            termsMenu.addItem(withTitle: status ?? "No terms yet", action: nil, keyEquivalent: "")
+            termsMenu.addItem(withTitle: status ?? L("No terms yet", "Henüz kelime yok"), action: nil, keyEquivalent: "")
             return
         }
         let sorted = vocabulary.entries.values.sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
@@ -277,11 +278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pending = !entry.manual && entry.observations < Vocabulary.threshold
             let title = pending ? "\(term) (\(entry.observations)/\(Vocabulary.threshold))" : term
             let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-            item.toolTip = entry.manual ? "Manually added" : "Corrections: \(entry.observations)"
+            item.toolTip = entry.manual ? L("Manually added", "Elle eklendi") : "Corrections: \(entry.observations)"
             let actions = NSMenu()
-            let edit = actions.addItem(withTitle: "Edit…", action: #selector(editTerm(_:)), keyEquivalent: "")
+            let edit = actions.addItem(withTitle: L("Edit…", "Düzenle…"), action: #selector(editTerm(_:)), keyEquivalent: "")
             edit.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
-            let delete = actions.addItem(withTitle: "Delete…", action: #selector(deleteTerm(_:)), keyEquivalent: "")
+            let delete = actions.addItem(withTitle: L("Delete…", "Sil…"), action: #selector(deleteTerm(_:)), keyEquivalent: "")
             delete.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
             for action in [edit, delete] {
                 action.target = self
@@ -325,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func refreshAgents() -> [CodingAgent] {
-        let found = integrations.installedAgents()
+        let found = Edition.full ? integrations.installedAgents() : []
         configuredAgents = found.filter(integrations.configured)
         agentsMenu.removeAllItems()
         for agent in found {
@@ -364,9 +365,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                    set: { [weak self] enabled in
                 self?.watch.reset()
                 self?.vocabulary.learningEnabled = enabled
-                self?.settingsMenu.item(withTitle: "Learn from Corrections")?.state = enabled ? .on : .off
+                self?.settingsMenu.items.first { $0.action == #selector(AppDelegate.toggleLearning(_:)) }?.state = enabled ? .on : .off
             })
-            setup = SetupWindow(learning: learning, updater: updater.updater,
+            setup = SetupWindow(learning: learning,
                                 agents: refreshAgents().map(\.name),
                                 model: SetupModel(listenerActive: { [weak self] in self?.hotkeyActive == true },
                                                   canRestart: { [weak self] in self?.state == .needsPermission })
@@ -384,8 +385,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dialog.informativeText = "Choose which agents share submitted prompts with Sesle for local correction checks. Sesle saves only vocabulary."
         let picker = AgentPicker(agents: agents, integrations: integrations)
         dialog.accessoryView = picker
-        dialog.addButton(withTitle: "Save")
-        dialog.addButton(withTitle: "Cancel")
+        dialog.addButton(withTitle: L("Save", "Kaydet"))
+        dialog.addButton(withTitle: L("Cancel", "Vazgeç"))
         guard dialog.runModal() == .alertFirstButtonReturn else { return }
         var messages = [String]()
         var changed = [CodingAgent]()
@@ -428,15 +429,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = original ?? ""
         field.placeholderString = "Omniversel or Beşiktaş"
-        field.setAccessibilityLabel("Vocabulary term")
-        var message = "Saved terms apply to your next dictation."
+        field.setAccessibilityLabel(L("Vocabulary term", "Sözlük kelimesi"))
+        var message = L("Saved terms apply to your next dictation.", "Eklediğin kelimeler bir sonraki diktede kullanılır.")
         while true {
             let dialog = makeAlert()
-            dialog.messageText = original == nil ? "Add to Personal Vocabulary" : "Edit Term"
+            dialog.messageText = original == nil ? L("Add to Personal Vocabulary", "Kişisel Sözlüğe Ekle") : L("Edit Term", "Kelimeyi Düzenle")
             dialog.informativeText = message
             dialog.accessoryView = field
-            dialog.addButton(withTitle: original == nil ? "Add" : "Save")
-            dialog.addButton(withTitle: "Cancel")
+            dialog.addButton(withTitle: original == nil ? L("Add", "Ekle") : L("Save", "Kaydet"))
+            dialog.addButton(withTitle: L("Cancel", "Vazgeç"))
             dialog.window.initialFirstResponder = field
             guard dialog.runModal() == .alertFirstButtonReturn else { return }
             do {
@@ -455,21 +456,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let term = sender.representedObject as? String else { return }
         watch.reset()
         let dialog = makeAlert()
-        dialog.messageText = "Delete “\(term)”?"
-        dialog.informativeText = "This removes the term from your vocabulary."
-        dialog.addButton(withTitle: "Cancel").keyEquivalent = "\r"
-        let delete = dialog.addButton(withTitle: "Delete")
+        dialog.messageText = L("Delete “\(term)”?", "“\(term)” silinsin mi?")
+        dialog.informativeText = L("This removes the term from your vocabulary.", "Kelime sözlüğünden kaldırılır.")
+        dialog.addButton(withTitle: L("Cancel", "Vazgeç")).keyEquivalent = "\r"
+        let delete = dialog.addButton(withTitle: L("Delete", "Sil"))
         delete.hasDestructiveAction = true
         delete.keyEquivalent = ""
         if dialog.runModal() == .alertSecondButtonReturn { vocabulary.remove(term) }
     }
 
     private func updateMenuState() {
-        toggleItem.title = (state == .recording) ? "Stop Dictation" : "Start Dictation"
+        toggleItem.title = (state == .recording ? L("Stop Dictation", "Dikteyi Bitir") : L("Start Dictation", "Dikteye Başla")) + (Edition.full ? "" : "   " + ShortcutKey.label)
         toggleItem.isEnabled = (transcriber != nil) && (state == .idle || state == .recording || state == .needsPermission)
         lastItem.isEnabled = lastTranscript != nil
         toggleItem.image = NSImage(systemSymbolName: state == .recording ? "stop.fill" : "mic", accessibilityDescription: nil)
-        let granted = Permissions.granted
+        let granted = !Edition.full || Permissions.granted
         permissionItem.isHidden = granted
         permissionItem.toolTip = "Open System Settings → Privacy & Security → \(Permissions.listName)"
     }
@@ -539,8 +540,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let dialog = self.makeAlert()
                 dialog.messageText = "Download Apple Speech for \(title)?"
                 dialog.informativeText = "macOS needs to download the language model once. Dictation stays on this Mac."
-                dialog.addButton(withTitle: "Download")
-                dialog.addButton(withTitle: "Cancel")
+                dialog.addButton(withTitle: L("Download", "İndir"))
+                dialog.addButton(withTitle: L("Cancel", "Vazgeç"))
                 guard dialog.runModal() == .alertFirstButtonReturn else { return }
                 do {
                     try await AppleSpeech.install(locale)
@@ -577,8 +578,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func rebuildMicrophoneMenu() {
         microphoneMenu.removeAllItems()
-        let automatic = NSMenuItem(title: "Automatic", action: #selector(selectMicrophone(_:)), keyEquivalent: "")
-        automatic.toolTip = "Prefer the built-in microphone when the default input is Bluetooth."
+        let automatic = NSMenuItem(title: L("Automatic", "Otomatik"), action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        automatic.toolTip = L("Prefer the built-in microphone when the default input is Bluetooth.", "Varsayılan giriş Bluetooth ise Mac’in kendi mikrofonunu seçer.")
         automatic.target = self
         automatic.representedObject = 0
         automatic.state = Microphones.selectedChoice() == nil ? .on : .off
@@ -621,7 +622,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// A short press starts, the next one ends. Held longer, letting go ends.
+    private func shortcutDown() {
+        if state == .recording {
+            shortcutDownAt = 0
+            finishDictation()
+        } else {
+            shortcutDownAt = ProcessInfo.processInfo.systemUptime
+            startDictation()
+        }
+    }
+
+    private func shortcutUp() {
+        guard shortcutDownAt > 0, ProcessInfo.processInfo.systemUptime - shortcutDownAt > 0.6 else { return }
+        finishDictation()
+    }
+
     private func startHotkey() {
+        guard Edition.full else {
+            shortcutKey = ShortcutKey(onDown: { [weak self] in self?.shortcutDown() }, onUp: { [weak self] in self?.shortcutUp() })
+            Log.write("shortcut registered=\(shortcutKey != nil)")
+            hotkeyActive = shortcutKey != nil
+            setState(.idle)
+            setTitle("T")
+            if shortcutKey == nil {
+                alert(L("Another app already uses \(ShortcutKey.label). You can still start from the menu bar.",
+                        "\(ShortcutKey.label) kısayolunu başka bir uygulama kullanıyor. Menü çubuğundan yine başlatabilirsin."))
+            }
+            return
+        }
         monitor = HotkeyMonitor()
         monitor.onOptionDown = { [weak self] in self?.startDictation() }
         monitor.onOptionUp = { [weak self] in self?.finishDictation() }
@@ -668,8 +697,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeyActive = true
     }
 
-    private var idleState: State { hotkeyActive ? .idle : .needsPermission }
-    private var idleTitle: String { hotkeyActive ? "T" : "T🔒" }
+    private var idleState: State { hotkeyActive || !Edition.full ? .idle : .needsPermission }
+    private var idleTitle: String { idleState == .idle ? "T" : "T🔒" }
 
     private func startDictation() {
         guard (state == .idle || state == .needsPermission), transcriber != nil else {
@@ -689,7 +718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.sounds.play("error")
                 self.setState(self.idleState)
                 self.setTitle(self.idleTitle)
-                self.alert("Microphone access is needed. Allow Sesle in System Settings › Privacy & Security › Microphone.")
+                self.alert(L("Microphone access is needed. Allow Sesle in System Settings › Privacy & Security › Microphone.", "Mikrofon izni gerekiyor. Sistem Ayarları › Gizlilik ve Güvenlik › Mikrofon bölümünde Sesle’ye izin ver."))
                 return
             }
             do {
@@ -703,7 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.sounds.play("error")
                 self.setState(self.idleState)
                 self.setTitle(self.idleTitle)
-                self.alert("Could not start recording: \(error.localizedDescription)")
+                self.alert(L("Could not start recording: ", "Kayıt başlatılamadı: ") + error.localizedDescription)
             }
         }
     }
@@ -733,7 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = practice == nil && CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
         let contextText = practice == nil && CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
-        let learning = vocabulary.learningEnabled && Vocabulary.learns(lang)
+        let learning = Edition.full && vocabulary.learningEnabled && Vocabulary.learns(lang)
         let terms = vocabulary.hints(for: lang, context: [contextTitle, contextText].compactMap { $0 }.joined(separator: " "))
         let revisionAtRelease = inputRevision
         let model = recordingModel
@@ -765,7 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .text(let edited): text = edited
             case .undo:
                 let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-                if practice == nil, self.inputRevision == revisionAtRelease, !TerminalEdit.supported(bundle),
+                if Edition.full, practice == nil, self.inputRevision == revisionAtRelease, !TerminalEdit.supported(bundle),
                    self.continuation.isLive(revision: self.inputRevision) {
                     Paster.undo()
                     self.continuation.clear()
@@ -780,6 +809,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if !text.isEmpty {
                 self.lastTranscript = text
+                guard Edition.full else {
+                    Paster.copy(text)
+                    self.note.show(L("Copied · paste with ⌘V", "Kopyalandı · ⌘V ile yapıştır"))
+                    return
+                }
                 // Do not paste into a different app or caret.
                 guard self.inputRevision == revisionAtRelease,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPid else {
@@ -882,9 +916,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Headless self-test: --selftest <f32le-file> [--lang en]
 
 private func runSelfTest(path: String, lang: String) {
-    let dir = URL(fileURLWithPath: CommandLine.arguments[0])
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Resources/models")
+    let dir = Bundle.main.resourceURL!.appendingPathComponent("models")
     var beam: UInt32 = 16
     if let i = CommandLine.arguments.firstIndex(of: "--beam"), i + 1 < args.count,
        let b = UInt32(args[i + 1]) { beam = b }
@@ -897,7 +929,8 @@ private func runSelfTest(path: String, lang: String) {
                         paraPath: dir.appendingPathComponent("tinypar.tpar").path,
                         threads: 4, beam: beam)
     fputs("languages: \(t.languages)\n", stderr)
-    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+    // "-" reads standard input: the sandboxed app cannot open other files.
+    guard let data = path == "-" ? FileHandle.standardInput.readDataToEndOfFile() : try? Data(contentsOf: URL(fileURLWithPath: path)) else {
         fputs("cannot read \(path)\n", stderr)
         exit(2)
     }

@@ -56,9 +56,7 @@ func runBench(_ args: [String]) -> Never {
         i += 1
     }
 
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0])
-    let modelDir = executable.deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Resources/models")
+    let modelDir = Bundle.main.resourceURL!.appendingPathComponent("models")
     let threads = UInt32(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount)))
     guard let pack = ModelPacks(directory: modelDir).file(for: "en") else {
         fputs("benchmark: no English model in the bundle\n", stderr)

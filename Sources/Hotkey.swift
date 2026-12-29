@@ -22,6 +22,7 @@ final class HotkeyMonitor {
     static let syntheticMarker: Int64 = 0x0056_4F49_4345
 
     func start() -> Bool {
+        #if FULL
         let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
@@ -45,10 +46,15 @@ final class HotkeyMonitor {
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
+        #else
+        return false
+        #endif
     }
 
     func stop() {
+        #if FULL
         if let tap = tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        #endif
         if let src = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes) }
         tap = nil
         source = nil
@@ -57,7 +63,9 @@ final class HotkeyMonitor {
     private func handle(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             onDiscardCorrection?()
+            #if FULL
             if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
+            #endif
             return
         }
         if type == .flagsChanged {

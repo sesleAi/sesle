@@ -107,9 +107,9 @@ final class Vocabulary {
         case invalid, full, duplicate
         var errorDescription: String? {
             switch self {
-            case .invalid: return "Enter a word or phrase of up to 40 characters with at least one letter or number."
-            case .duplicate: return "That term already exists. Choose another name."
-            case .full: return "Vocabulary is full of manual terms. Remove one before adding another."
+            case .invalid: return L("Enter a word or phrase of up to 40 characters with at least one letter or number.", "En çok 40 karakterlik, içinde harf ya da rakam olan bir kelime yaz.")
+            case .duplicate: return L("That term already exists. Choose another name.", "Bu kelime zaten var. Başka bir ad seç.")
+            case .full: return L("Vocabulary is full of manual terms. Remove one before adding another.", "Sözlük dolu. Yenisini eklemeden önce bir kelime sil.")
             }
         }
     }

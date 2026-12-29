@@ -5,6 +5,7 @@ import CoreGraphics
 enum Paster {
     private static let vKey: CGKeyCode = 9 // kVK_ANSI_V
 
+    #if FULL
     @discardableResult
     static func paste(_ text: String) -> Bool {
         guard !text.isEmpty else { return false }
@@ -48,6 +49,10 @@ enum Paster {
             event?.post(tap: .cghidEventTap)
         }
     }
+    #else
+    static func paste(_ text: String) -> Bool { false }
+    static func undo() {}
+    #endif
 
     static func copy(_ text: String) {
         let pb = NSPasteboard.general

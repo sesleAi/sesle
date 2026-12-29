@@ -31,11 +31,22 @@ final class Recorder {
     func start() throws {
         guard !running else { return }
         let input = engine.inputNode
+        if let device = Microphones.deviceToUse() {
+            do {
+                try input.auAudioUnit.setDeviceID(device)
+                Log.write("recording with microphone device \(device)")
+            } catch {
+                Log.write("could not select microphone \(device): \(error)")
+            }
+        }
         let inFormat = input.outputFormat(forBus: 0)
-        guard let conv = AVAudioConverter(from: inFormat, to: outFormat) else {
+        guard inFormat.sampleRate > 0, let conv = AVAudioConverter(from: inFormat, to: outFormat) else {
             throw NSError(domain: "TinyDictate", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "Cannot convert microphone format"])
         }
+        // Highest-quality sample-rate conversion down to tinyasr's 16 kHz.
+        conv.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+        conv.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
         converter = conv
         lock.lock()
         samples.removeAll(keepingCapacity: true)

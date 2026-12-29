@@ -82,11 +82,14 @@ Package a distributable DMG (runs `build.sh`, stages the app with an Application
 - `Sources/Hotkey.swift` — `CGEventTap` on `flagsChanged`/`keyDown`/mouse-down: detects Option held alone
   (start) and released (finish), cancels when another key is pressed while Option is held, bumps the input
   revision for paste continuation (ignores synthetic ⌘V events tagged with `HotkeyMonitor.syntheticMarker`).
-- `Sources/Recorder.swift` — `AVAudioEngine` input tap + `AVAudioConverter` to 16 kHz mono Float32; exposes a
-  smoothed microphone `level` for the HUD.
+- `Sources/Recorder.swift` — `AVAudioEngine` input tap + `AVAudioConverter` to 16 kHz mono Float32 (mastering
+  quality); selects the microphone from `Microphones`; exposes a smoothed microphone `level` for the HUD.
+- `Sources/Microphones.swift` — CoreAudio input-device enumeration, Microphone submenu selection, automatic
+  fallback to the built-in mic when the system default input is Bluetooth.
 - `Sources/Transcriber.swift` — tinyasr C API wrapper: `tinyasr_load_file`, `tinyasr_set_para_file`,
   `tinyasr_set_threads`, `tinyasr_file_new/push/finish/next/free`, `tinyasr_file_set_context` for context biasing
-  (focused window title + up to 500 characters before the caret), beam width 8 (`TINYDICTATE_BEAM` overrides).
+  (focused window title + up to 500 characters before the caret), beam width 16 (`TINYDICTATE_BEAM` overrides),
+  plus 0.3 s leading and 0.6 s trailing silence padding.
   Recognises one language at a time.
 - `Sources/Continuation.swift` — sentence join across back-to-back dictations (space + capitalisation rules) and
   `SmartSpacing` (space after the caret's previous character).

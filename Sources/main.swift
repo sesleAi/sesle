@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import Darwin
 import Foundation
 
@@ -20,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lang: String = "en"
     private var lastTranscript: String?
     private var languageMenu: NSMenu!
+    private var microphoneMenu: NSMenu!
     private var toggleItem: NSMenuItem!
     private var permissionItem: NSMenuItem!
     private var restartItem: NSMenuItem!
@@ -56,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,
                                 vadPath: dir.appendingPathComponent("silero_vad.onnx").path,
                                 paraPath: dir.appendingPathComponent("tinypar.tpar").path,
-                                threads: threads, beam: envBeam ?? 8)
+                                threads: threads, beam: envBeam ?? 16)
             let langs = t.languages
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -130,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let langItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
         langItem.submenu = languageMenu
         menu.addItem(langItem)
+        microphoneMenu = NSMenu()
+        let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        micItem.submenu = microphoneMenu
+        menu.addItem(micItem)
         lastItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
         lastItem.target = self
         lastItem.isEnabled = false
@@ -147,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleItem.title = (state == .recording) ? "Stop Dictation" : "Start Dictation"
         toggleItem.isEnabled = (transcriber != nil) && (state == .idle || state == .recording || state == .needsPermission)
         lastItem.isEnabled = lastTranscript != nil
+        rebuildMicrophoneMenu()
         if Permissions.granted {
             permissionItem.title = "Permission: Granted"
             permissionItem.isEnabled = false
@@ -223,6 +230,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lang = code
         UserDefaults.standard.set(code, forKey: "lang")
         for item in languageMenu.items { item.state = (item.representedObject as? String == code) ? .on : .off }
+    }
+
+    private func rebuildMicrophoneMenu() {
+        microphoneMenu.removeAllItems()
+        let automatic = NSMenuItem(title: "Automatic (built-in over Bluetooth)", action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        automatic.target = self
+        automatic.representedObject = 0
+        automatic.state = Microphones.selectedChoice() == nil ? .on : .off
+        microphoneMenu.addItem(automatic)
+        microphoneMenu.addItem(.separator())
+        let chosen = Microphones.selectedChoice()
+        for device in Microphones.inputDevices() {
+            let item = NSMenuItem(title: device.name, action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = Int(device.id)
+            item.state = (chosen == device.id) ? .on : .off
+            microphoneMenu.addItem(item)
+        }
+    }
+
+    @objc private func selectMicrophone(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? Int else { return }
+        Microphones.select(id == 0 ? nil : AudioDeviceID(id))
+        Log.write("microphone selected=\(id == 0 ? "automatic" : String(id))")
     }
 
     @objc private func copyLast() {
@@ -433,7 +464,7 @@ private func runSelfTest(path: String, lang: String) {
     let dir = URL(fileURLWithPath: CommandLine.arguments[0])
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Resources/models")
-    var beam: UInt32 = 8
+    var beam: UInt32 = 16
     if let i = CommandLine.arguments.firstIndex(of: "--beam"), i + 1 < args.count,
        let b = UInt32(args[i + 1]) { beam = b }
     let t = Transcriber(modelPath: dir.appendingPathComponent("model.tzf").path,

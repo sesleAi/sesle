@@ -91,9 +91,11 @@ entry in System Settings › Privacy & Security.
 - Menu-bar app (no Dock icon) with a waveform logo; `●` while recording, `…` while transcribing.
 - Recording feedback: start / stop / cancel / error sounds and a floating capsule that draws audio-reactive bars
   while listening, pulsing dots while transcribing, and fades out when done.
-- Local recognition with tinyasr (`tinyasr_file_*` full-context pass, beam 8, `TINYDICTATE_BEAM` overrides) on the
+- Local recognition with tinyasr (`tinyasr_file_*` full-context pass, beam 16, `TINYDICTATE_BEAM` overrides) on the
   performance cores, with the focused window's title and up to 500 characters before the caret passed as context
-  biasing (macOS Accessibility read) so names in the current document are spelled right.
+  biasing (macOS Accessibility read) so names in the current document are spelled right. Audio is resampled to
+  16 kHz with the mastering-quality sample-rate converter; the Microphone menu picks an input and defaults to the
+  built-in microphone when the system default is a Bluetooth headset.
 - Continuation join across back-to-back dictations: a space is added when needed, the next sentence is capitalised
   after `.?!`, and common clause words stay lowercase when the sentence continues; typing, clicking or switching
   apps ends the continuation.

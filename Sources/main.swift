@@ -272,9 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var menuMark: NSImage? = {
         guard let url = Bundle.main.url(forResource: "Mark", withExtension: "svg"),
               let image = NSImage(contentsOf: url) else { return nil }
-        // The app artwork includes transparent margins around the 18-point tile.
-        image.size = NSSize(width: 22, height: 22)
-        image.isTemplate = false
+        image.isTemplate = true
         return image
     }()
 

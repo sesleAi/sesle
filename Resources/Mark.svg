@@ -1,1 +1,25 @@
-AppIcon.svg
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="168 191 688 688">
+  <circle cx="254" cy="346" r="33"/>
+  <circle cx="254" cy="432" r="33"/>
+  <circle cx="340" cy="260" r="33"/>
+  <circle cx="340" cy="346" r="33"/>
+  <circle cx="340" cy="432" r="33"/>
+  <circle cx="426" cy="260" r="33"/>
+  <circle cx="426" cy="346" r="33"/>
+  <circle cx="426" cy="432" r="33"/>
+  <circle cx="512" cy="260" r="33"/>
+  <circle cx="512" cy="346" r="33"/>
+  <circle cx="512" cy="432" r="33"/>
+  <circle cx="512" cy="518" r="33"/>
+  <circle cx="512" cy="604" r="33"/>
+  <circle cx="512" cy="690" r="33"/>
+  <path transform="translate(512 776.0) scale(0.916667)" d="M-36 0a36 36 0 0 1 72 0C36 40 7 72-35 78C-43 79-46 70-40 65Q-20 47-19 31A36 36 0 0 1-36 0Z"/>
+  <circle cx="598" cy="260" r="33"/>
+  <circle cx="598" cy="346" r="33"/>
+  <circle cx="598" cy="432" r="33"/>
+  <circle cx="684" cy="260" r="33"/>
+  <circle cx="684" cy="346" r="33"/>
+  <circle cx="684" cy="432" r="33"/>
+  <circle cx="770" cy="346" r="33"/>
+  <circle cx="770" cy="432" r="33"/>
+</svg>

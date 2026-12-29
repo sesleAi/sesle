@@ -168,5 +168,12 @@ package.sh                builds the drag-to-Applications DMG
 
 ## Licence
 
-tinyasr is GPL-3.0-or-later (with an app-store exception); this wrapper links it and is therefore GPL-3.0-or-later
-as well.
+Tiny Dictate is free software under the **GNU General Public License, version 3 or later** (see `LICENSE`). It links
+[tinyasr](https://github.com/dkaraush/tinyasr) statically, which is also GPL-3.0-or-later with an additional
+permission for app-store distribution (`LICENSES/tinyasr-LICENSE-EXCEPTION.md`); the bundled models and the Silero
+VAD notice are listed in `THIRD_PARTY_NOTICES.md`.
+
+The corresponding source for this app is this repository, and the tinyasr source is at
+https://github.com/dkaraush/tinyasr. You may use, modify, share and redistribute Tiny Dictate (including
+commercially and on app stores), provided you keep the licence and notices, make the source available under the
+same licence, and add no further restrictions.

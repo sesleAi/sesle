@@ -13,6 +13,8 @@ trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$ROOT/dist"
 cp -R "$APP" "$STAGE/TinyDictate.app"
+cp -R "$ROOT/LICENSES" "$STAGE/Licenses"
+cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 
 hdiutil create -volname "TinyDictate" -srcfolder "$STAGE" -ov -format UDZO "$OUT" >/dev/null

@@ -114,8 +114,9 @@ Package a distributable DMG (runs `build.sh`, stages the app with an Application
   uncompressed `.tzf`/`.onnx`/`.tpar` into `build/TinyDictate.app/Contents/Resources/models/` manually) and list
   the model's language codes in the menu via `tinyasr_lang_*`.
 - **Model files must be uncompressed** when loaded (`tinyasr_load_file` streams the raw `.tzf`).
-- **Licence:** tinyasr is GPL-3.0-or-later; this app links it and is therefore GPL-3.0-or-later. Keep that in mind
-  when redistributing.
+- **Licence:** Tiny Dictate and tinyasr are GPL-3.0-or-later (tinyasr also has an app-store exception). Keep the
+  `LICENSE`, `LICENSES/` and `THIRD_PARTY_NOTICES.md` files with the source and any binary you distribute, and
+  point recipients at the corresponding source (this repo and https://github.com/dkaraush/tinyasr).
 - Do not commit `build/` or `dist/` (gitignored). `package.sh` is the release artifact builder; release assets are
   published with `gh release create`.
 - Read `README.md` for the user-facing install and permission instructions before changing UI strings.

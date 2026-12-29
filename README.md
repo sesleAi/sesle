@@ -60,13 +60,14 @@ The menu-bar menu shows **Permission: Granted** when everything is in place, or 
 
 - **Hold Option (⌥)** on its own, speak, release. The text is pasted at the cursor.
   - Pressing another key or modifier while holding Option cancels the dictation.
-  - A short start/stop sound plays and a capsule under the menu bar reacts to your voice while recording and pulses
-    while transcribing.
+  - A short sound marks the start and end of recording. A small waveform appears beside the camera notch
+    or, on displays without a notch, in a capsule below the menu bar. It turns into three dots while transcribing.
 - To dictate again right away, just hold Option and speak: the next text joins the previous one with a space, with
   sentence-aware capitalisation.
 - Menu-bar menu:
   - **Start Dictation / Stop Dictation** — the same thing with mouse clicks.
   - **Language** — pick any language the installed model supports.
+  - **Dotted Waveform** — turn off to use solid bars. Tiny Dictate remembers your choice.
   - **Copy Last Transcript** — copies your last dictation again.
   - **Permission status** and **Restart Tiny Dictate**.
   - **Quit Tiny Dictate**.
@@ -89,8 +90,8 @@ entry in System Settings › Privacy & Security.
 ## Features
 
 - Menu-bar app (no Dock icon) with a waveform logo; `●` while recording, `…` while transcribing.
-- Recording feedback: start / stop / cancel / error sounds and a floating capsule that draws audio-reactive bars
-  while listening, pulsing dots while transcribing, and fades out when done.
+- Recording feedback: start / stop / cancel / error sounds and a voice-reactive waveform that turns into three
+  pulsing dots while transcribing and fades out when done.
 - Local recognition with tinyasr (`tinyasr_file_*` full-context pass, beam 16, `TINYDICTATE_BEAM` overrides) on the
   performance cores, with the focused window's title and up to 500 characters before the caret passed as context
   biasing (macOS Accessibility read) so names in the current document are spelled right. Audio is resampled to
@@ -163,7 +164,7 @@ Sources/Recorder.swift    AVAudioEngine capture, 16 kHz mono conversion, mic lev
 Sources/Transcriber.swift tinyasr C API wrapper (load, context biasing, transcribe, languages)
 Sources/Continuation.swift back-to-back dictation join (spacing + sentence caps)
 Sources/CaretSpacing.swift AX read of the character before the caret and focused window title
-Sources/Hud.swift         floating recording capsule (audio-reactive bars / dots)
+Sources/Hud.swift         notch and capsule recording indicators (audio-reactive bars / dots)
 Sources/Sounds.swift      start/stop/cancel/error cues (AVAudioPlayer)
 Sources/Paster.swift      clipboard + synthetic ⌘V, clipboard restore
 Sources/Permissions.swift macOS 27.3 post-event / Accessibility permission flow

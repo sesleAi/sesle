@@ -136,6 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
         micItem.submenu = microphoneMenu
         menu.addItem(micItem)
+        let dotted = NSMenuItem(title: "Dotted Waveform", action: #selector(toggleWaveform(_:)), keyEquivalent: "")
+        dotted.target = self
+        dotted.state = hud.dotted ? .on : .off
+        menu.addItem(dotted)
         lastItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
         lastItem.target = self
         lastItem.isEnabled = false
@@ -162,6 +166,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             permissionItem.isEnabled = true
         }
         restartItem.isHidden = !(Permissions.isSplit && !Permissions.granted)
+    }
+
+    @objc private func toggleWaveform(_ sender: NSMenuItem) {
+        hud.dotted.toggle()
+        sender.state = hud.dotted ? .on : .off
     }
 
     @objc private func openPermissionSettings() {

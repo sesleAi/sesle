@@ -12,6 +12,7 @@ final class HotkeyMonitor {
     var onOptionUp: (() -> Void)?
     /// Option held and another key or modifier pressed: cancel the dictation.
     var onCancel: (() -> Void)?
+    var onTerminalEvent: ((CGEvent?) -> Void)?
     /// Cancel edit tracking on shortcuts such as paste and undo.
     var onDiscardCorrection: (() -> Void)?
     /// Any user typing or click outside a dictation (ends paste continuation).
@@ -55,6 +56,7 @@ final class HotkeyMonitor {
 
     private func handle(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            onDiscardCorrection?()
             if let t = tap { CGEvent.tapEnable(tap: t, enable: true) }
             return
         }
@@ -73,9 +75,11 @@ final class HotkeyMonitor {
                 DispatchQueue.main.async { [weak self] in self?.onOptionUp?() }
             }
         } else if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            onTerminalEvent?(nil)
             DispatchQueue.main.async { [weak self] in self?.onUserInput?() }
         } else if type == .keyDown {
             if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return }
+            onTerminalEvent?(event)
             if event.flags.contains(.maskCommand) {
                 DispatchQueue.main.async { [weak self] in self?.onDiscardCorrection?() }
             }

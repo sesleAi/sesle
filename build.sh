@@ -15,21 +15,27 @@ if [ ! -f "$TINYASR/target/release/libtinyasr.a" ]; then
   (cd "$TINYASR" && cargo build --release --features c-api)
 fi
 
+SDK=$("$ROOT/scripts/sparkle.sh")
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SDK/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$APP/Contents/MacOS" "$RES/models"
 
 xcrun swiftc -O -swift-version 5 -target arm64-apple-macosx15.0 \
   -import-objc-header "$ROOT/Sources/bridging.h" \
   -Xcc -I"$TINYASR/include" \
   -L "$TINYASR/target/release" -ltinyasr \
+  -F"$SDK" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework AppKit -framework AVFoundation -framework ApplicationServices -framework CoreGraphics \
   -o "$APP/Contents/MacOS/TinyDictate" \
   "$ROOT"/Sources/*.swift
 
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$ROOT/Resources/Mark.svg" "$RES/"
+ditto "$ROOT/Resources/Integrations" "$RES/Integrations"
 mkdir -p "$RES/sounds"
 cp "$ROOT"/Resources/sounds/*.wav "$RES/sounds/"
 mkdir -p "$RES/Licenses"
+cp "$SDK/LICENSE" "$RES/Licenses/Sparkle.txt"
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$RES/Licenses/"
 cp "$ROOT"/LICENSES/* "$RES/Licenses/"
 

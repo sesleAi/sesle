@@ -1,16 +1,28 @@
 import AppKit
+import Sparkle
+import SwiftUI
 import CoreAudio
 import Darwin
 import Foundation
 
 /// Menu-bar dictation app: hold Option (⌥), speak, release. Text is pasted at the cursor.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var setup: SetupWindow?
+    private var practiceReceiver: ((String) -> Void)?
+    private let updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
     private var statusItem: NSStatusItem!
     private var monitor: HotkeyMonitor!
     private let recorder = Recorder()
     private let vocabulary = Vocabulary()
     private let watch = CorrectionWatch()
     private let termsMenu = NSMenu()
+    private var termPages: [ObjectIdentifier: [Vocabulary.Entry]] = [:]
+    private let settingsMenu = NSMenu()
+    private let agentsMenu = NSMenu()
+    private let integrations = AgentIntegrations()
+    private var configuredAgents: [CodingAgent] = []
+    private let terminalToggle = NSMenuItem()
+    private let terminalApp = NSMenuItem()
     private let hud = RecordingHUD()
     private let sounds = Sounds()
     private var hudTimer: Timer?
@@ -38,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.write("launch granted=\(Permissions.granted) split=\(Permissions.isSplit) list=\(Permissions.listName)")
+        watch.onStatus = { Log.write("learning status=\($0)") }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         buildMenu()
         setTitle("T")
@@ -55,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             runHudTest()
             return
         }
+
+        updater.startUpdater()
+        if SetupWindow.needed { showSetup() }
 
         // Load the model off the main thread so the icon appears immediately.
         let dir = modelDir
@@ -81,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.lang = UserDefaults.standard.string(forKey: "lang")!
                 }
                 if !langs.contains(self.lang) { self.lang = langs.contains("en") ? "en" : langs[0] }
+                Log.write("learning enabled=\(self.vocabulary.learningEnabled) axRead=\(CaretSpacing.canRead) language=\(self.lang) terms=\(self.vocabulary.entries.count)")
                 self.populateLanguages(langs)
                 self.startHotkey()
             }
@@ -120,60 +137,240 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func buildMenu() {
         let menu = NSMenu()
         menu.delegate = self
-        let header = NSMenuItem(title: "Tiny Dictate", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        toggleItem = NSMenuItem(title: "Start Dictation", action: #selector(toggleDictation), keyEquivalent: "")
+        // State is driven by the recorder and permission checks below.
+        menu.autoenablesItems = false
+        toggleItem = menu.addItem(withTitle: "Start Dictation", action: #selector(toggleDictation), keyEquivalent: "")
         toggleItem.target = self
         toggleItem.isEnabled = false
-        menu.addItem(toggleItem)
-        permissionItem = NSMenuItem(title: "Permission: Needed", action: #selector(openPermissionSettings), keyEquivalent: "")
-        permissionItem.target = self
-        menu.addItem(permissionItem)
-        restartItem = NSMenuItem(title: "Restart Tiny Dictate", action: #selector(restartApp), keyEquivalent: "")
-        restartItem.target = self
-        menu.addItem(restartItem)
-        menu.addItem(.separator())
-        languageMenu = NSMenu()
-        let langItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
-        langItem.submenu = languageMenu
-        menu.addItem(langItem)
-        microphoneMenu = NSMenu()
-        let micItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
-        micItem.submenu = microphoneMenu
-        menu.addItem(micItem)
-        let learning = menu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
-        learning.target = self
-        learning.state = vocabulary.learningEnabled ? .on : .off
-        learning.toolTip = "Watch edits to English dictations for 20 seconds and store candidate terms locally. Requires Accessibility."
-        let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
-        terms.submenu = termsMenu
-        lastItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
+        lastItem = menu.addItem(withTitle: "Copy Last Transcript", action: #selector(copyLast), keyEquivalent: "")
         lastItem.target = self
         lastItem.isEnabled = false
-        menu.addItem(lastItem)
+        lastItem.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+        permissionItem = menu.addItem(withTitle: "Allow Tiny Dictate…", action: #selector(openPermissionSettings), keyEquivalent: "")
+        permissionItem.target = self
+        permissionItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        restartItem = menu.addItem(withTitle: "Restart Tiny Dictate", action: #selector(restartApp), keyEquivalent: "")
+        restartItem.target = self
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Tiny Dictate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
+        terms.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
+        terms.submenu = termsMenu
+        let settings = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: "")
+        settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        settings.submenu = settingsMenu
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "Quit Tiny Dictate", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+
+        languageMenu = NSMenu()
+        microphoneMenu = NSMenu()
+        settingsMenu.addItem(withTitle: "Language", action: nil, keyEquivalent: "").submenu = languageMenu
+        settingsMenu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphoneMenu
+        settingsMenu.addItem(.separator())
+        let learning = settingsMenu.addItem(withTitle: "Learn from Corrections", action: #selector(toggleLearning(_:)), keyEquivalent: "")
+        learning.target = self
+        learning.state = vocabulary.learningEnabled ? .on : .off
+        learning.toolTip = "Longer dictations get more editing time. Standard text fields require Accessibility."
+        terminalToggle.title = "Learn Terminal Edits"
+        terminalToggle.action = #selector(toggleTerminal)
+        terminalToggle.target = self
+        terminalToggle.toolTip = "Track one replacement until Return. Longer dictations get more editing time."
+        settingsMenu.addItem(terminalToggle)
+        terminalApp.action = #selector(toggleTerminalApp(_:))
+        terminalApp.target = self
+        terminalApp.toolTip = "Applies to this whole app, including embedded terminals. Turn off to use standard text fields."
+        settingsMenu.addItem(terminalApp)
+        settingsMenu.addItem(.separator())
+        settingsMenu.addItem(withTitle: "Set Up Agent Hooks", action: nil, keyEquivalent: "").submenu = agentsMenu
+        settingsMenu.addItem(.separator())
+        settingsMenu.addItem(withTitle: "Set Up Tiny Dictate…", action: #selector(showSetup), keyEquivalent: "").target = self
+        let check = settingsMenu.addItem(withTitle: "Check for Updates…",
+                                         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+        check.target = updater
+        agentsMenu.delegate = self
+        refreshAgents()
         statusItem.menu = menu
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        updateMenuState()
-        termsMenu.removeAllItems()
-        if vocabulary.learningEnabled && !CaretSpacing.canRead {
-            termsMenu.addItem(withTitle: "Learning needs Accessibility access", action: nil, keyEquivalent: "")
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === agentsMenu { refreshAgents() }
+        if let page = termPages[ObjectIdentifier(menu)], menu.items.isEmpty {
+            populateTerms(page, in: menu)
         }
-        if vocabulary.counts.isEmpty {
-            termsMenu.addItem(withTitle: "No corrections yet", action: nil, keyEquivalent: "")
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusItem.menu else { return }
+        updateMenuState()
+        rebuildMicrophoneMenu()
+        terminalToggle.state = TerminalEdit.enabled ? .on : .off
+        let front = NSWorkspace.shared.frontmostApplication
+        terminalApp.isHidden = true
+        if let bundle = front?.bundleIdentifier, let name = front?.localizedName, bundle != Bundle.main.bundleIdentifier {
+            terminalApp.title = "Use Terminal Mode in \(name)"
+            terminalApp.state = TerminalEdit.supported(bundle) ? .on : .off
+            terminalApp.representedObject = bundle
+            terminalApp.isHidden = false
+        }
+        termPages.removeAll()
+        termsMenu.removeAllItems()
+        let add = termsMenu.addItem(withTitle: "Add Term…", action: #selector(addTerm), keyEquivalent: "")
+        add.target = self
+        add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        termsMenu.addItem(.separator())
+        let status = learningStatus(for: front?.bundleIdentifier ?? "")
+        termsMenu.supermenu?.items.first { $0.submenu === termsMenu }?.toolTip = status
+        if !vocabulary.entries.isEmpty, let status, status.hasPrefix("No prompt received") {
+            termsMenu.addItem(withTitle: status, action: nil, keyEquivalent: "")
+        }
+        if vocabulary.entries.isEmpty {
+            termsMenu.addItem(withTitle: status ?? "No terms yet", action: nil, keyEquivalent: "")
+            return
+        }
+        let sorted = vocabulary.entries.values.sorted { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }
+        let pageSize = 50
+        if sorted.count <= pageSize {
+            populateTerms(sorted, in: termsMenu)
         } else {
-            termsMenu.addItem(withTitle: "Select a term to forget it", action: nil, keyEquivalent: "")
-            for (term, count) in vocabulary.counts.sorted(by: { $0.key < $1.key }) {
-                let title = count >= 3 ? term : "\(term) (\(count)/3)"
-                let item = termsMenu.addItem(withTitle: title, action: #selector(forget(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = term
+            for start in stride(from: 0, to: sorted.count, by: pageSize) {
+                let page = Array(sorted[start..<min(start + pageSize, sorted.count)])
+                let label = page.first!.term + " – " + page.last!.term
+                let submenu = NSMenu()
+                submenu.delegate = self
+                termPages[ObjectIdentifier(submenu)] = page
+                termsMenu.addItem(withTitle: label, action: nil, keyEquivalent: "").submenu = submenu
             }
         }
+    }
+
+    private func populateTerms(_ entries: [Vocabulary.Entry], in menu: NSMenu) {
+        for entry in entries {
+            let term = entry.term
+            let pending = !entry.manual && entry.observations < Vocabulary.threshold
+            let title = pending ? "\(term) (\(entry.observations)/\(Vocabulary.threshold))" : term
+            let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            item.toolTip = entry.manual ? "Manually added" : "Corrections: \(entry.observations)"
+            let actions = NSMenu()
+            let edit = actions.addItem(withTitle: "Edit…", action: #selector(editTerm(_:)), keyEquivalent: "")
+            edit.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+            let delete = actions.addItem(withTitle: "Delete…", action: #selector(deleteTerm(_:)), keyEquivalent: "")
+            delete.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+            for action in [edit, delete] {
+                action.target = self
+                action.representedObject = term
+            }
+            item.submenu = actions
+        }
+    }
+
+    private func learningStatus(for bundle: String) -> String? {
+        guard vocabulary.learningEnabled else { return "Automatic learning is off" }
+        guard lang == "en" else { return "Automatic learning requires English" }
+        if bundle == "com.google.antigravity" && configuredAgents.contains(.antigravity) { return watch.status }
+        if TerminalEdit.supported(bundle) {
+            if !TerminalEdit.enabled { return "Terminal learning is off" }
+        } else if !CaretSpacing.canRead {
+            return "Learning needs Accessibility access"
+        }
+        return watch.status
+    }
+
+    @objc private func toggleTerminal() {
+        watch.reset()
+        TerminalEdit.enabled.toggle()
+    }
+
+    @objc private func toggleTerminalApp(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        watch.reset()
+        var overrides = UserDefaults.standard.dictionary(forKey: "terminalBundles") as? [String: Bool] ?? [:]
+        overrides[id] = !TerminalEdit.supported(id)
+        UserDefaults.standard.set(overrides, forKey: "terminalBundles")
+    }
+
+    @discardableResult
+    private func refreshAgents() -> [CodingAgent] {
+        let found = integrations.installedAgents()
+        configuredAgents = found.filter(integrations.configured)
+        agentsMenu.removeAllItems()
+        for agent in found {
+            let item = agentsMenu.addItem(withTitle: agent.name, action: #selector(selectAgent(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = agent.rawValue
+            item.state = configuredAgents.contains(agent) ? .on : .off
+            item.toolTip = item.state == .on ? "Configured locally. Click to remove." : "Click to set up."
+        }
+        if !found.isEmpty { agentsMenu.addItem(.separator()) }
+        let detect = agentsMenu.addItem(withTitle: "Detect Installed Agents…", action: #selector(detectAgents), keyEquivalent: "")
+        detect.target = self
+        return found
+    }
+
+    @objc private func selectAgent(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String, let agent = CodingAgent(rawValue: id) else { return }
+        presentAgents([agent])
+    }
+
+    @objc private func detectAgents() {
+        let found = refreshAgents()
+        guard !found.isEmpty else { alert("No supported agents detected. Install an agent and try again."); return }
+        presentAgents(found)
+    }
+
+    @objc private func showSetup() {
+        if setup?.isVisible != true {
+            let learning = Binding(get: { [weak self] in self?.vocabulary.learningEnabled ?? false },
+                                   set: { [weak self] enabled in
+                self?.watch.reset()
+                self?.vocabulary.learningEnabled = enabled
+                self?.settingsMenu.item(withTitle: "Learn from Corrections")?.state = enabled ? .on : .off
+            })
+            setup = SetupWindow(learning: learning, updater: updater.updater,
+                                agents: refreshAgents().map(\.name)) { [weak self] in self?.detectAgents() }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        setup?.makeKeyAndOrderFront(nil)
+    }
+
+    private func presentAgents(_ agents: [CodingAgent]) {
+        watch.reset()
+        NSApp.activate(ignoringOtherApps: true)
+        let dialog = makeAlert()
+        dialog.messageText = "Set Up Agent Hooks"
+        dialog.informativeText = "Choose which agents share submitted prompts with Tiny Dictate for local correction checks. Tiny Dictate saves only vocabulary."
+        let options = NSStackView()
+        options.orientation = .vertical
+        options.alignment = .leading
+        options.spacing = 8
+        let buttons = agents.map { agent -> NSButton in
+            let button = NSButton(checkboxWithTitle: agent.name, target: nil, action: nil)
+            button.state = integrations.configured(agent) ? .on : .off
+            button.toolTip = integrations.location(agent).path
+            options.addArrangedSubview(button)
+            return button
+        }
+        options.frame.size = NSSize(width: 270, height: max(options.fittingSize.height, CGFloat(agents.count * 26)))
+        dialog.accessoryView = options
+        dialog.addButton(withTitle: "Save")
+        dialog.addButton(withTitle: "Cancel")
+        guard dialog.runModal() == .alertFirstButtonReturn else { return }
+        var messages = [String]()
+        var changed = [CodingAgent]()
+        for (agent, button) in zip(agents, buttons) {
+            let enabled = button.state == .on
+            guard integrations.configured(agent) != enabled else { continue }
+            do {
+                try integrations.set(agent, enabled: enabled)
+                changed.append(agent)
+                if enabled && agent == .codex { messages.append("Review the Codex hook in /hooks.") }
+            } catch { messages.append("\(agent.name) — \(error.localizedDescription)") }
+        }
+        refreshAgents()
+        if !changed.isEmpty {
+            messages.insert(changed == [.pi] ? "Run /reload in Pi to apply the change." : "Restart the agents you changed.", at: 0)
+        }
+        if !messages.isEmpty { alert(messages.joined(separator: "\n")) }
     }
 
     @objc private func toggleLearning(_ sender: NSMenuItem) {
@@ -182,24 +379,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sender.state = vocabulary.learningEnabled ? .on : .off
     }
 
-    @objc private func forget(_ sender: NSMenuItem) {
+    @objc private func addTerm() { showTermEditor(original: nil) }
+
+    @objc private func editTerm(_ sender: NSMenuItem) {
+        guard let term = sender.representedObject as? String else { return }
+        showTermEditor(original: term)
+    }
+
+    private func showTermEditor(original: String?) {
         watch.reset()
-        if let term = sender.representedObject as? String { vocabulary.remove(term) }
+        let previous = NSWorkspace.shared.frontmostApplication
+        NSApp.activate(ignoringOtherApps: true)
+        defer {
+            if NSApp.isActive, previous?.processIdentifier != getpid() { previous?.activate() }
+        }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        field.stringValue = original ?? ""
+        field.placeholderString = "SwiftUI or Caliper Dynamics"
+        field.setAccessibilityLabel("Vocabulary term")
+        var message = "Saved terms apply to your next dictation."
+        while true {
+            let dialog = makeAlert()
+            dialog.messageText = original == nil ? "Add to Personal Vocabulary" : "Edit Term"
+            dialog.informativeText = message
+            dialog.accessoryView = field
+            dialog.addButton(withTitle: original == nil ? "Add" : "Save")
+            dialog.addButton(withTitle: "Cancel")
+            dialog.window.initialFirstResponder = field
+            guard dialog.runModal() == .alertFirstButtonReturn else { return }
+            do {
+                try vocabulary.addManual(field.stringValue, replacing: original)
+                return
+            } catch Vocabulary.AddError.full {
+                alert(Vocabulary.AddError.full.localizedDescription)
+                return
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    @objc private func deleteTerm(_ sender: NSMenuItem) {
+        guard let term = sender.representedObject as? String else { return }
+        watch.reset()
+        let dialog = makeAlert()
+        dialog.messageText = "Delete “\(term)”?"
+        dialog.informativeText = "This removes the term from your vocabulary."
+        dialog.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+        let delete = dialog.addButton(withTitle: "Delete")
+        delete.hasDestructiveAction = true
+        delete.keyEquivalent = ""
+        if dialog.runModal() == .alertSecondButtonReturn { vocabulary.remove(term) }
     }
 
     private func updateMenuState() {
         toggleItem.title = (state == .recording) ? "Stop Dictation" : "Start Dictation"
         toggleItem.isEnabled = (transcriber != nil) && (state == .idle || state == .recording || state == .needsPermission)
         lastItem.isEnabled = lastTranscript != nil
-        rebuildMicrophoneMenu()
-        if Permissions.granted {
-            permissionItem.title = "Permission: Granted"
-            permissionItem.isEnabled = false
-        } else {
-            permissionItem.title = "Allow TinyDictate in \(Permissions.listName)…"
-            permissionItem.isEnabled = true
-        }
-        restartItem.isHidden = !(Permissions.isSplit && !Permissions.granted)
+        toggleItem.image = NSImage(systemSymbolName: state == .recording ? "stop.fill" : "mic", accessibilityDescription: nil)
+        let granted = Permissions.granted
+        permissionItem.isHidden = granted
+        permissionItem.toolTip = "Open System Settings → Privacy & Security → \(Permissions.listName)"
+        restartItem.isHidden = granted || !Permissions.isSplit
     }
 
     @objc private func openPermissionSettings() {
@@ -212,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func showPermissionInstructions() {
-        let a = NSAlert()
+        let a = makeAlert()
         a.messageText = "Allow Tiny Dictate"
         if Permissions.isSplit {
             a.informativeText = """
@@ -255,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func populateLanguages(_ langs: [String]) {
         languageMenu.removeAllItems()
         for code in langs {
-            let item = NSMenuItem(title: code, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: Locale.current.localizedString(forLanguageCode: code) ?? code, action: #selector(selectLanguage(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = code
             item.state = (code == lang) ? .on : .off
@@ -272,7 +513,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func rebuildMicrophoneMenu() {
         microphoneMenu.removeAllItems()
-        let automatic = NSMenuItem(title: "Automatic (built-in over Bluetooth)", action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        let automatic = NSMenuItem(title: "Automatic", action: #selector(selectMicrophone(_:)), keyEquivalent: "")
+        automatic.toolTip = "Prefer the built-in microphone when the default input is Bluetooth."
         automatic.target = self
         automatic.representedObject = 0
         automatic.state = Microphones.selectedChoice() == nil ? .on : .off
@@ -320,6 +562,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onOptionDown = { [weak self] in self?.startDictation() }
         monitor.onOptionUp = { [weak self] in self?.finishDictation() }
         monitor.onCancel = { [weak self] in self?.cancel() }
+        monitor.onTerminalEvent = { [weak self] event in
+            guard let self else { return }
+            self.watch.terminalEvent(event, vocabulary: self.vocabulary)
+        }
         monitor.onDiscardCorrection = { [weak self] in self?.watch.reset() }
         monitor.onUserInput = { [weak self] in self?.noteUserInput() }
         if !Permissions.granted {
@@ -328,7 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setTitle("T🔒")
             updateMenuState()
             if !Permissions.isSplit {
-                Permissions.request()
+                if setup?.isVisible != true { Permissions.request() }
                 // Below 27.3 the AX grant is live: poll until it flips.
                 Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
                     guard let self = self else { timer.invalidate(); return }
@@ -346,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // 27.3's preflight only re-reads at launch; the menu offers Restart.
                 // Don't trigger the consent screen at launch; the alert explains the
                 // choice (allow, or keep using Ctrl+Option+Space + clipboard).
-                showPermissionInstructions()
+                if setup?.isVisible != true { showPermissionInstructions() }
             }
             return
         }
@@ -370,6 +616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         watch.reset()
+        practiceReceiver = setup?.practiceReceiver()
         Log.write("startDictation state=\(state)")
         setState(.recording)
         setTitle("●")
@@ -401,6 +648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func finishDictation() {
         guard state == .recording else { return }
+        let practice = practiceReceiver
+        practiceReceiver = nil
         let samples = recorder.stop()
         Log.write("finishDictation samples=\(samples.count) (\(Double(samples.count) / 16000.0) s)")
         stopHudDriver()
@@ -420,10 +669,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let envScore = Float(ProcessInfo.processInfo.environment["TINYDICTATE_CONTEXT_SCORE"] ?? "") ?? 0
         // The focused window's title biases recognition toward its names (via AX when available).
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-        let contextTitle = CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
-        let contextText = CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
+        let contextTitle = practice == nil && CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
+        let contextText = practice == nil && CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
         let learning = vocabulary.learningEnabled && lang == "en"
-        let terms = learning ? vocabulary.active : []
+        let terms = vocabulary.hints(for: lang, context: [contextTitle, contextText].compactMap { $0 }.joined(separator: " "))
         let revisionAtRelease = inputRevision
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let started = ProcessInfo.processInfo.systemUptime
@@ -438,6 +687,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.hud.update(mode: .hidden, level: 0)
                     self.setState(self.idleState)
                     self.setTitle(self.idleTitle)
+                }
+                if let practice {
+                    self.continuation.clear()
+                    practice(text)
+                    return
                 }
                 if !text.isEmpty {
                     self.lastTranscript = text
@@ -458,9 +712,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               SmartSpacing.needsLeadingSpace(previous: previous, text: text) {
                         insertion = " " + text
                     }
-                    let site = learning && self.vocabulary.learningEnabled && insertion.utf16.count <= 1000 ? PasteSite.current(frontPid) : nil
+                    let observe = learning && self.vocabulary.learningEnabled && insertion.utf16.count <= 1000
+                    let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                    let standalone = observe && bundle == "com.google.antigravity" && self.configuredAgents.contains(.antigravity)
+                    let terminal = observe && !standalone && TerminalEdit.supported(bundle)
+                    let site = observe && !terminal && !standalone ? PasteSite.current(frontPid) : nil
                     if Paster.paste(insertion) {
                         self.continuation.record(revision: revision, inserted: insertion)
+                        if standalone && !PasteSite.secureField(frontPid) {
+                            self.watch.pastedInAgent(insertion, pid: frontPid, agent: .antigravity, vocabulary: self.vocabulary)
+                        } else if terminal {
+                            if TerminalEdit.enabled && !PasteSite.secureField(frontPid) {
+                                self.watch.pastedInTerminal(insertion, pid: frontPid, agents: self.configuredAgents.filter { $0 != .antigravity })
+                            } else { self.watch.reset("Terminal observation unavailable") }
+                        } else if learning && self.vocabulary.learningEnabled && site == nil {
+                            self.watch.reset(insertion.utf16.count > 1000 ? "Dictation too long" : "Cannot verify this field or selection")
+                        }
                         if let site {
                             self.watch.pasted(insertion: insertion,
                                               vocabulary: self.vocabulary, read: site.read)
@@ -496,6 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func cancel() {
         guard state == .recording else { return }
+        practiceReceiver = nil
         _ = recorder.stop()
         stopHudDriver()
         sounds.play("cancel")
@@ -509,8 +777,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watch.input()
     }
 
+    private func makeAlert() -> NSAlert {
+        let dialog = NSAlert()
+        // Menu-bar apps can get a generic icon from AppKit's default alert.
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url), icon.isValid {
+            dialog.icon = icon
+        }
+        return dialog
+    }
+
     private func alert(_ message: String) {
-        let a = NSAlert()
+        let a = makeAlert()
         a.messageText = "Tiny Dictate"
         a.informativeText = message
         a.runModal()
@@ -546,6 +824,33 @@ private func runSelfTest(path: String, lang: String) {
 }
 
 let args = CommandLine.arguments
+if args.count >= 2 && (args[1] == "--configure-codex" || args[1] == "--configure-agents") {
+    let integrations = AgentIntegrations()
+    let ids = args[1] == "--configure-codex" ? ["codex"] : Array(args.dropFirst(2))
+    for id in ids {
+        guard let agent = CodingAgent(rawValue: id) else { exit(2) }
+        do {
+            try integrations.set(agent, enabled: true)
+            guard integrations.configured(agent) else { exit(1) }
+            print("Configured \(agent.name)")
+        } catch { fputs("Could not configure \(agent.name): \(error)\n", stderr); exit(1) }
+    }
+    exit(0)
+}
+if args.count >= 2 && (args[1] == "--codex-hook" || args[1] == "--agent-hook") {
+    let id = args[1] == "--codex-hook" ? "codex" : (args.count == 3 ? args[2] : "")
+    if let agent = CodingAgent(rawValue: id) {
+        let path = PromptHook.path(for: agent)
+        if FileManager.default.fileExists(atPath: path) {
+            var data = Data()
+            while data.count <= 65536, let part = try? FileHandle.standardInput.read(upToCount: 65537 - data.count), !part.isEmpty {
+                data.append(part)
+            }
+            PromptHook.send(data, path: path, event: agent.event)
+        }
+    }
+    exit(0)
+}
 if args.count >= 2 && args[1] == "--bench" {
     runBench(args)
 }

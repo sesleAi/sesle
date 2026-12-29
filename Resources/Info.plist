@@ -15,9 +15,15 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/caliperdynamics/TinyDictate/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>RQo/5i4MNpJI6/CBj5fMP7xBw7qJPM8AqZvOuQvocMI=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <false/>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>

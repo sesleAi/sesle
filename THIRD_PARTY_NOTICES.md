@@ -24,3 +24,9 @@ Voice activity detection uses [Silero VAD](https://github.com/snakers4/silero-va
 ## Apple frameworks
 
 Tiny Dictate uses Apple system frameworks (AppKit, AVFoundation, ApplicationServices, CoreGraphics).
+
+## Sparkle
+
+Tiny Dictate embeds [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1)
+for optional update checks and signed updates. The app includes the framework's license and
+third-party notices in `Contents/Resources/Licenses/Sparkle.txt`.

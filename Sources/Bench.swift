@@ -125,11 +125,11 @@ private func runCases(_ cases: [BenchmarkCase], transcriber: Transcriber,
                                                  contextText: item.contextText, contextScore: score,
                                                  vocabulary: terms) ?? ""
         let latency = ProcessInfo.processInfo.systemUptime - started
-        let refWords = normalizeWords(item.reference)
-        let hypWords = normalizeWords(hypothesis)
+        let refWords = benchmarkWords(item.reference, language: item.language)
+        let hypWords = benchmarkWords(hypothesis, language: item.language)
         let wordEdits = editDistance(refWords, hypWords)
-        let refChars = Array(normalizeCharacters(item.reference))
-        let hypChars = Array(normalizeCharacters(hypothesis))
+        let refChars = Array(normalizeCharacters(item.reference, language: item.language))
+        let hypChars = Array(normalizeCharacters(hypothesis, language: item.language))
         let charEdits = editDistance(refChars, hypChars)
         let result = BenchmarkResult(case: item,
                                      hypothesis: hypothesis,
@@ -459,6 +459,131 @@ private func addNoise(_ samples: [Float], snrDB: Double, seed: UInt64) -> [Float
 
 // MARK: - Metrics
 
-private func normalizeCharacters(_ text: String) -> String {
-    normalizeWords(text).joined()
+private func normalizeCharacters(_ text: String, language: String) -> String {
+    benchmarkWords(text, language: language).joined()
+}
+
+// MARK: - Number normalization
+
+private enum NumberSpelling {
+    static func formatter(for language: String) -> NumberFormatter {
+        let f = NumberFormatter()
+        switch language {
+        case "ru": f.locale = Locale(identifier: "ru_RU")
+        case "uk": f.locale = Locale(identifier: "uk_UA")
+        default: f.locale = Locale(identifier: "en_US")
+        }
+        f.numberStyle = .spellOut
+        return f
+    }
+
+    static func words(_ value: NSDecimalNumber, language: String) -> String {
+        formatter(for: language).string(from: value) ?? value.stringValue
+    }
+
+    static func ordinal(_ value: Int, language: String) -> String {
+        guard language == "en" else { return words(NSDecimalNumber(value: value), language: language) }
+        let parts = words(NSDecimalNumber(value: value), language: language).split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+        guard var last = parts.last else { return String(value) }
+        let irregular: [String: String] = [
+            "one": "first", "two": "second", "three": "third", "four": "fourth",
+            "five": "fifth", "six": "sixth", "seven": "seventh", "eight": "eighth",
+            "nine": "ninth", "ten": "tenth", "eleven": "eleventh", "twelve": "twelfth"
+        ]
+        if let replacement = irregular[last] {
+            last = replacement
+        } else if last.hasSuffix("y") {
+            last = String(last.dropLast()) + "ieth"
+        } else {
+            last += "th"
+        }
+        return (Array(parts.dropLast()) + [last]).joined(separator: " ")
+    }
+}
+
+private func replacePattern(_ text: String, pattern: String, with template: String) -> String {
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+    return regex.stringByReplacingMatches(in: text, options: [], range: NSRange(text.startIndex..., in: text), withTemplate: template)
+}
+
+private func replaceMatches(_ text: String, pattern: String, _ transform: ([String?]) -> String) -> String {
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+    let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+    guard !matches.isEmpty else { return text }
+    var output = ""
+    var cursor = text.startIndex
+    for match in matches {
+        guard let range = Range(match.range, in: text) else { continue }
+        output += text[cursor..<range.lowerBound]
+        let groups = (0..<match.numberOfRanges).map { index -> String? in
+            let r = match.range(at: index)
+            guard r.location != NSNotFound, let sr = Range(r, in: text) else { return nil }
+            return String(text[sr])
+        }
+        output += transform(groups)
+        cursor = range.upperBound
+    }
+    output += text[cursor...]
+    return output
+}
+
+private func expandNumbers(_ text: String, language: String) -> String {
+    var s = text
+    s = replaceMatches(s, pattern: #"\b(\d{1,2}):(\d{2})(?!\d)(?:\s*([ap])\.?\s*m\.?)?"#) { g in
+        guard let hs = g[1], let ms = g[2], let hour = Int(hs), let minute = Int(ms),
+              (0...23).contains(hour), (0...59).contains(minute) else { return g[0] ?? "" }
+        let h = hour % 12 == 0 ? 12 : hour % 12
+        var out = NumberSpelling.words(NSDecimalNumber(value: h), language: language)
+        if minute == 0 {
+            out += " o'clock"
+        } else if minute < 10 {
+            out += " oh " + NumberSpelling.words(NSDecimalNumber(value: minute), language: language)
+        } else {
+            out += " " + NumberSpelling.words(NSDecimalNumber(value: minute), language: language)
+        }
+        if let marker = g[3]?.lowercased(), !marker.isEmpty { out += " " + marker + "m" }
+        return out
+    }
+    s = replacePattern(s, pattern: #"\bin the morning\b"#, with: " am")
+    s = replacePattern(s, pattern: #"\bin the afternoon\b"#, with: " pm")
+    s = replacePattern(s, pattern: #"\bin the evening\b"#, with: " pm")
+    s = replaceMatches(s, pattern: #"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)\s*%"#) { g in
+        let raw = g[1]?.replacingOccurrences(of: ",", with: "") ?? "0"
+        return NumberSpelling.words(NSDecimalNumber(string: raw), language: language) + " percent"
+    }
+    s = replaceMatches(s, pattern: #"\$(\d+(?:,\d{3})*)(?:\.(\d{1,2}))?"#) { g in
+        let wholeRaw = g[1]?.replacingOccurrences(of: ",", with: "") ?? "0"
+        let whole = NSDecimalNumber(string: wholeRaw)
+        var out = NumberSpelling.words(whole, language: language) + (whole == 1 ? " dollar" : " dollars")
+        if let centsRaw = g[2], let cents = Int(centsRaw.padding(toLength: 2, withPad: "0", startingAt: 0)), cents > 0 {
+            out += " " + NumberSpelling.words(NSDecimalNumber(value: cents), language: language) + (cents == 1 ? " cent" : " cents")
+        }
+        return out
+    }
+    s = replaceMatches(s, pattern: #"\b(\d+)(st|nd|rd|th)\b"#) { g in
+        guard let raw = g[1], let value = Int(raw) else { return g[0] ?? "" }
+        return NumberSpelling.ordinal(value, language: language)
+    }
+    s = replaceMatches(s, pattern: #"(?<![\w.])\d+(?:,\d{3})*(?:\.\d+)?(?![\w])"#) { g in
+        let raw = g[0]?.replacingOccurrences(of: ",", with: "") ?? ""
+        guard !raw.isEmpty else { return "" }
+        return NumberSpelling.words(NSDecimalNumber(string: raw), language: language)
+    }
+    s = replacePattern(s, pattern: #"\b(hundred|thousand|million|billion|trillion)\s+and\b"#, with: "$1")
+    return s
+}
+
+private func benchmarkWords(_ text: String, language: String) -> [String] {
+    let expanded = expandNumbers(text, language: language)
+    let lowered = expanded.lowercased()
+    var cleaned = ""
+    for scalar in lowered.unicodeScalars {
+        if CharacterSet.alphanumerics.contains(scalar) || scalar == "'" {
+            cleaned.unicodeScalars.append(scalar)
+        } else {
+            cleaned.append(" ")
+        }
+    }
+    return cleaned.split(whereSeparator: { $0 == " " }).map(String.init)
+        .filter { $0 != "o'clock" && $0 != "oclock" }
 }

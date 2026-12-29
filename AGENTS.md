@@ -4,6 +4,13 @@ This repository is a small native macOS menu-bar dictation app written in Swift.
 [tinyasr](https://github.com/dkaraush/tinyasr) (a Rust static library, GPL-3.0-or-later) for on-device speech
 recognition. Follow these steps to build, run, and verify it from a clean checkout.
 
+## Local development workflow
+
+After every app change, build and test Tiny Dictate, install the verified build in
+`/Applications/TinyDictate.app`, and relaunch that copy so the user can test it immediately.
+Verify that the installed executable matches the build and that the app is running from
+`/Applications`. Preserve user preferences. If installation fails, report the blocker.
+
 ## Prerequisites
 
 - macOS 15 or later on Apple silicon (arm64).

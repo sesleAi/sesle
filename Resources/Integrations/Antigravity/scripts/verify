@@ -1,0 +1,6 @@
+#!/bin/sh
+app=/Applications/TinyDictate.app/Contents/MacOS/TinyDictate
+if [ -S "$HOME/Library/Caches/TinyDictate-Hooks/antigravity.sock" ] && [ -x "$app" ]; then
+    "$app" --agent-hook antigravity
+fi
+printf '{}\n'

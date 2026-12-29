@@ -1,21 +1,16 @@
 #!/bin/sh
-# Build TinyDictate.app and package it as a drag-to-Applications DMG in dist/.
+# Package the app. Release signing is separate so contributors need no private key.
 set -eu
-
-ROOT="$(cd "$(dirname "$0")" && pwd)"
-"$ROOT/build.sh"
-
-VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")"
-APP="$ROOT/build/TinyDictate.app"
-OUT="$ROOT/dist/TinyDictate-$VERSION.dmg"
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
-
-mkdir -p "$ROOT/dist"
-cp -R "$APP" "$STAGE/TinyDictate.app"
-cp -R "$ROOT/LICENSES" "$STAGE/Licenses"
-cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-
-hdiutil create -volname "TinyDictate" -srcfolder "$STAGE" -ov -format UDZO "$OUT" >/dev/null
+cd "$(dirname "$0")"
+./build.sh
+VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+OUT="dist/TinyDictate-$VERSION.dmg"
+mkdir -p dist
+if [ ! -x build/dmg-env/bin/dmgbuild ]; then
+    python3 -m venv build/dmg-env
+    build/dmg-env/bin/pip install dmgbuild==1.6.5
+fi
+xcrun swift scripts/Background.swift
+build/dmg-env/bin/dmgbuild -s scripts/dmg.py "Tiny Dictate" "$OUT"
+hdiutil verify "$OUT" >/dev/null
 echo "Packaged $OUT"

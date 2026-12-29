@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let watch = CorrectionWatch()
     private let termsMenu = NSMenu()
     private var termPages: [ObjectIdentifier: [Vocabulary.Entry]] = [:]
+    private let modelsMenu = NSMenu()
+    private var preparingApple = false
+    private var recordingModel = SpeechModel.tiny
     private let settingsMenu = NSMenu()
     private let agentsMenu = NSMenu()
     private let integrations = AgentIntegrations()
@@ -152,6 +155,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restartItem = menu.addItem(withTitle: "Restart Tiny Dictate", action: #selector(restartApp), keyEquivalent: "")
         restartItem.target = self
         menu.addItem(.separator())
+        let models = menu.addItem(withTitle: "Models", action: nil, keyEquivalent: "")
+        models.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
+        models.submenu = modelsMenu
+        modelsMenu.autoenablesItems = false
+        modelsMenu.delegate = self
+        refreshModels()
         let terms = menu.addItem(withTitle: "Personal Vocabulary", action: nil, keyEquivalent: "")
         terms.image = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)
         terms.submenu = termsMenu
@@ -194,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === modelsMenu { refreshModels() }
         if menu === agentsMenu { refreshAgents() }
         if let page = termPages[ObjectIdentifier(menu)], menu.items.isEmpty {
             populateTerms(page, in: menu)
@@ -202,6 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === statusItem.menu else { return }
+        refreshModels()
+        languageMenu.autoenablesItems = false
+        for item in languageMenu.items { item.isEnabled = state != .recording && state != .transcribing }
         updateMenuState()
         rebuildMicrophoneMenu()
         terminalToggle.state = TerminalEdit.enabled ? .on : .off
@@ -493,6 +506,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func refreshModels() {
+        modelsMenu.removeAllItems()
+        let current = SpeechModel.selected(for: lang)
+        let ready = transcriber != nil && (state == .idle || state == .needsPermission)
+        for model in SpeechModel.allCases {
+            let item = modelsMenu.addItem(withTitle: model.rawValue, action: #selector(selectModel(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = model.rawValue
+            item.state = model == current ? .on : .off
+            item.isEnabled = ready && !preparingApple
+            if model == .apple {
+                if #unavailable(macOS 26) {
+                    item.title += " (requires macOS 26)"
+                    item.isEnabled = false
+                } else if preparingApple {
+                    item.title += " — Preparing…"
+                }
+            }
+        }
+    }
+
+    @objc private func selectModel(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let model = SpeechModel(rawValue: name),
+              !preparingApple else { return }
+        let language = lang
+        if model == .tiny {
+            model.save(for: language)
+            return
+        }
+        guard #available(macOS 26, *) else { return }
+        preparingApple = true
+        Task { @MainActor in
+            defer { preparingApple = false }
+            let title = Locale.current.localizedString(forLanguageCode: language) ?? language
+            if await AppleSpeech.installed(language) == nil {
+                guard let locale = await AppleSpeech.downloadable(language) else {
+                    self.alert("Apple Speech is unavailable for \(title) on this Mac. Choose another language in Settings or use TinyASR.")
+                    return
+                }
+                let dialog = self.makeAlert()
+                dialog.messageText = "Download Apple Speech for \(title)?"
+                dialog.informativeText = "macOS needs to download the language model once. Dictation stays on this Mac."
+                dialog.addButton(withTitle: "Download")
+                dialog.addButton(withTitle: "Cancel")
+                guard dialog.runModal() == .alertFirstButtonReturn else { return }
+                do {
+                    try await AppleSpeech.install(locale)
+                    guard await AppleSpeech.installed(language) != nil else { throw AppleSpeech.Failure.missingAsset }
+                } catch {
+                    self.alert("Apple Speech couldn’t be installed. Try again later or use TinyASR.")
+                    return
+                }
+            }
+            model.save(for: language)
+        }
+    }
+
     private func populateLanguages(_ langs: [String]) {
         languageMenu.removeAllItems()
         for code in langs {
@@ -506,6 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
         guard let code = sender.representedObject as? String else { return }
+        guard state != .recording && state != .transcribing else { return }
         lang = code
         UserDefaults.standard.set(code, forKey: "lang")
         for item in languageMenu.items { item.state = (item.representedObject as? String == code) ? .on : .off }
@@ -616,6 +687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         watch.reset()
+        recordingModel = SpeechModel.selected(for: lang)
         practiceReceiver = setup?.practiceReceiver()
         Log.write("startDictation state=\(state)")
         setState(.recording)
@@ -674,72 +746,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let learning = vocabulary.learningEnabled && lang == "en"
         let terms = vocabulary.hints(for: lang, context: [contextTitle, contextText].compactMap { $0 }.joined(separator: " "))
         let revisionAtRelease = inputRevision
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let model = recordingModel
+        let recognition = Task.detached(priority: .userInitiated) {
             let started = ProcessInfo.processInfo.systemUptime
-            let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle,
-                                              contextText: contextText, contextScore: envScore,
-                                              vocabulary: terms) ?? ""
+            let result = await model.recognize(samples, language: lang, terms: terms) {
+                transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle,
+                                       contextText: contextText, contextScore: envScore, vocabulary: terms) ?? ""
+            }
+            let text = result.text
             let ms = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
-            Log.write("recognition route=tiny characters=\(text.count) decodeMs=\(ms)")
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                defer {
-                    self.hud.update(mode: .hidden, level: 0)
-                    self.setState(self.idleState)
-                    self.setTitle(self.idleTitle)
-                }
-                if let practice {
+            Log.write("recognition route=\(result.used.rawValue) characters=\(text.count) decodeMs=\(ms)")
+            return text
+        }
+        Task { @MainActor [weak self] in
+            let text = await recognition.value
+            guard let self = self else { return }
+            defer {
+                self.hud.update(mode: .hidden, level: 0)
+                self.setState(self.idleState)
+                self.setTitle(self.idleTitle)
+            }
+            if let practice {
+                self.continuation.clear()
+                practice(text)
+                return
+            }
+            if !text.isEmpty {
+                self.lastTranscript = text
+                // Do not paste into a different app or caret.
+                guard self.inputRevision == revisionAtRelease,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPid else {
                     self.continuation.clear()
-                    practice(text)
                     return
                 }
-                if !text.isEmpty {
-                    self.lastTranscript = text
-                    // Do not paste into a different app or caret.
-                    guard self.inputRevision == revisionAtRelease,
-                          NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPid else {
-                        self.continuation.clear()
-                        return
+                // Back-to-back dictations join as one sentence; otherwise one
+                // leading space if the caret asks for it.
+                let revision = self.inputRevision
+                var insertion = text
+                if let joined = self.continuation.join(revision: revision, next: text) {
+                    insertion = joined
+                } else if CaretSpacing.canRead,
+                          let previous = CaretSpacing.charBeforeCaret(pid: frontPid),
+                          SmartSpacing.needsLeadingSpace(previous: previous, text: text) {
+                    insertion = " " + text
+                }
+                let observe = learning && self.vocabulary.learningEnabled && insertion.utf16.count <= 1000
+                let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                let standalone = observe && bundle == "com.google.antigravity" && self.configuredAgents.contains(.antigravity)
+                let terminal = observe && !standalone && TerminalEdit.supported(bundle)
+                let site = observe && !terminal && !standalone ? PasteSite.current(frontPid) : nil
+                if Paster.paste(insertion) {
+                    self.continuation.record(revision: revision, inserted: insertion)
+                    if standalone && !PasteSite.secureField(frontPid) {
+                        self.watch.pastedInAgent(insertion, pid: frontPid, agent: .antigravity, vocabulary: self.vocabulary)
+                    } else if terminal {
+                        if TerminalEdit.enabled && !PasteSite.secureField(frontPid) {
+                            self.watch.pastedInTerminal(insertion, pid: frontPid, agents: self.configuredAgents.filter { $0 != .antigravity })
+                        } else { self.watch.reset("Terminal observation unavailable") }
+                    } else if learning && self.vocabulary.learningEnabled && site == nil {
+                        self.watch.reset(insertion.utf16.count > 1000 ? "Dictation too long" : "Cannot verify this field or selection")
                     }
-                    // Back-to-back dictations join as one sentence; otherwise one
-                    // leading space if the caret asks for it.
-                    let revision = self.inputRevision
-                    var insertion = text
-                    if let joined = self.continuation.join(revision: revision, next: text) {
-                        insertion = joined
-                    } else if CaretSpacing.canRead,
-                              let previous = CaretSpacing.charBeforeCaret(pid: frontPid),
-                              SmartSpacing.needsLeadingSpace(previous: previous, text: text) {
-                        insertion = " " + text
+                    if let site {
+                        self.watch.pasted(insertion: insertion,
+                                          vocabulary: self.vocabulary, read: site.read)
                     }
-                    let observe = learning && self.vocabulary.learningEnabled && insertion.utf16.count <= 1000
-                    let bundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-                    let standalone = observe && bundle == "com.google.antigravity" && self.configuredAgents.contains(.antigravity)
-                    let terminal = observe && !standalone && TerminalEdit.supported(bundle)
-                    let site = observe && !terminal && !standalone ? PasteSite.current(frontPid) : nil
-                    if Paster.paste(insertion) {
-                        self.continuation.record(revision: revision, inserted: insertion)
-                        if standalone && !PasteSite.secureField(frontPid) {
-                            self.watch.pastedInAgent(insertion, pid: frontPid, agent: .antigravity, vocabulary: self.vocabulary)
-                        } else if terminal {
-                            if TerminalEdit.enabled && !PasteSite.secureField(frontPid) {
-                                self.watch.pastedInTerminal(insertion, pid: frontPid, agents: self.configuredAgents.filter { $0 != .antigravity })
-                            } else { self.watch.reset("Terminal observation unavailable") }
-                        } else if learning && self.vocabulary.learningEnabled && site == nil {
-                            self.watch.reset(insertion.utf16.count > 1000 ? "Dictation too long" : "Cannot verify this field or selection")
-                        }
-                        if let site {
-                            self.watch.pasted(insertion: insertion,
-                                              vocabulary: self.vocabulary, read: site.read)
-                        }
-                    } else {
-                        // No keystroke permission: keep the transcript on the clipboard.
-                        Paster.copy(text)
-                        self.continuation.clear()
-                        if !self.warnedAboutPaste {
-                            self.warnedAboutPaste = true
-                            self.showPermissionInstructions()
-                        }
+                } else {
+                    // No keystroke permission: keep the transcript on the clipboard.
+                    Paster.copy(text)
+                    self.continuation.clear()
+                    if !self.warnedAboutPaste {
+                        self.warnedAboutPaste = true
+                        self.showPermissionInstructions()
                     }
                 }
             }

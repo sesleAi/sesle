@@ -18,27 +18,19 @@ Works on **Apple silicon Macs (M1 or later) running macOS 15 or later**.
 
 ### First launch: allow the app
 
-The build is signed with an Apple Development certificate and is not notarized yet, so macOS shows
-**"TinyDictate" Not Opened — Apple could not verify "TinyDictate" is free of malware** the first time. Here is how
-to allow it:
+This build is signed with an Apple Development certificate and has not been notarized.
+If macOS says **“TinyDictate” Not Opened**, proceed only if you trust the download.
 
-1. In that dialog click **Done** (do not click *Move to Bin*).
-2. Open **System Settings › Privacy & Security**, scroll down to the Security section, find the TinyDictate message
-   and click **Open Anyway**, then confirm **Open** with your password/Touch ID.
-   (On macOS 27.3+, this may appear in **System Settings › Privacy & Security** as a notification/message from
-   macOS about TinyDictate.)
-3. Or, from Terminal, remove the download quarantine flag and open the app:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/TinyDictate.app
-   open /Applications/TinyDictate.app
-   ```
-
-You only need to do this once per installation.
+1. Click **Done** in the warning.
+2. Double-click **Privacy & Security** in the disk image. If the shortcut is missing or
+   doesn't open, go to **System Settings → Privacy & Security**.
+3. Scroll to **Security**, find **TinyDictate**, and choose **Open Anyway**.
+   Confirm with your password or Touch ID if prompted. If the option has expired,
+   try opening TinyDictate from Applications again.
 
 ### Set up Tiny Dictate
 
-The first launch of 0.2.0 opens a four-step guide, including on an upgrade from 0.1.0.
+The first launch opens a four-step guide, including on an upgrade from 0.1.0.
 Existing preferences and vocabulary carry over. Allow microphone and shortcut access,
 choose learning and login options, then try dictation in the practice field. Practice transcripts go directly to that field,
 bypassing the clipboard and vocabulary learning. Closing setup clears the practice text. Agent hooks
@@ -47,7 +39,7 @@ Skip or close the guide at any time. Reopen it from **Settings → Set Up Tiny D
 
 ### Updates
 
-Install 0.2.0 manually once. Turn on **Automatically check for updates on GitHub** during
+Install the latest DMG manually once. Versions 0.2.0 and later include Sparkle. Turn on **Automatically check for updates on GitHub** during
 setup to let Sparkle periodically check for new versions. Checks are off by default.
 You can also choose **Settings → Check for Updates…**. Choose **Install and Relaunch**
 when an update is available. Sparkle verifies the download using Tiny Dictate's embedded
@@ -83,6 +75,10 @@ The menu shows **Allow Tiny Dictate…** and a restart action only when needed.
   sentence-aware capitalisation.
 - Menu-bar menu:
   - **Start Dictation / Stop Dictation** — the same thing with mouse clicks.
+  - **Models** — choose TinyASR (default) or Apple Speech for the current language.
+    Apple Speech requires macOS 26 or later and an Apple-supported language. Tiny Dictate
+    asks before downloading a missing Apple speech asset. Both models process speech locally.
+    If Apple Speech fails or returns no words, TinyASR retries the same recording on this Mac.
   - **Copy Last Transcript** — copies your last dictation again.
   - **Personal Vocabulary** — add a term, review corrections or forget a term.
   - **Settings** — choose the language, microphone, learning controls and agent integrations.

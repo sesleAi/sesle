@@ -145,6 +145,35 @@ Create a distributable DMG:
 Build a release: bump `CFBundleShortVersionString` in `Resources/Info.plist`, run `./package.sh`, then
 `gh release create vX.Y.Z dist/TinyDictate-X.Y.Z.dmg`.
 
+### Accuracy benchmark
+
+A headless benchmark measures word error rate (WER), character error rate (CER), sentence error rate and latency
+against a fixed synthetic corpus (10 sentences with two installed `say` voices — US English and Indian English — each
+decoded clean, at 8 % volume, with 12 dB white noise, and with the last 100 ms of speech cut off; 80 decodes total):
+
+```sh
+build/TinyDictate.app/Contents/MacOS/TinyDictate --bench
+# options: --beam N (default 16)  --score S (context bias score)  --voices N  --verbose
+```
+
+It prints per-category and overall WER/CER/latency and up to 12 mismatches. The corpus is generated on the fly with
+macOS `say` (needs no permissions or network) and deleted afterwards.
+
+To benchmark your own recordings, pass a JSON manifest whose paths are relative to the manifest:
+
+```json
+[
+  { "audio": "clip.wav", "reference": "The exact words that were spoken.", "category": "real",
+    "contextTitle": "optional window title", "contextText": "optional document text" }
+]
+```
+
+```sh
+build/TinyDictate.app/Contents/MacOS/TinyDictate --bench path/to/manifest.json --verbose
+```
+
+`ffmpeg -i input.m4a -ar 16000 -ac 1 clip.wav` converts recordings to 16 kHz mono WAV.
+
 ### Self-test (no UI, no permissions)
 
 ```sh

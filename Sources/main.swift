@@ -386,13 +386,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let lang = self.lang
+        let envScore = Float(ProcessInfo.processInfo.environment["TINYDICTATE_CONTEXT_SCORE"] ?? "") ?? 0
         // The focused window's title biases recognition toward its names (via AX when available).
         let frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
         let contextTitle = CaretSpacing.canRead ? CaretSpacing.focusedWindowTitle(pid: frontPid) : nil
         let contextText = CaretSpacing.canRead ? CaretSpacing.textBeforeCaret(pid: frontPid) : nil
         Log.write("contextTitle=\(contextTitle ?? "<nil>") contextChars=\(contextText?.count ?? 0) axRead=\(CaretSpacing.canRead)")
         DispatchQueue.global(qos: .userInitiated).async {
-            let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle, contextText: contextText)
+            let text = transcriber.transcribe(samples, lang: lang, contextTitle: contextTitle,
+                                             contextText: contextText, contextScore: envScore)
             Log.write("transcript=\(text ?? "<nil>")")
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -496,6 +498,9 @@ private func runSelfTest(path: String, lang: String) {
 }
 
 let args = CommandLine.arguments
+if args.count >= 2 && args[1] == "--bench" {
+    runBench(args)
+}
 if args.count >= 2 && args[1] == "--jointest" {
     var c = Continuation()
     c.record(revision: 0, inserted: "Hello world")

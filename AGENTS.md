@@ -69,6 +69,17 @@ build/TinyDictate.app/Contents/MacOS/TinyDictate --jointest
 # expected first line: " how are you"   (leading space added; revision 1 yields "<nil>")
 ```
 
+Accuracy benchmark (headless, no permissions; ~25 s for 80 decodes, prints WER/CER/ser%/latency per category):
+
+```sh
+build/TinyDictate.app/Contents/MacOS/TinyDictate --bench            # synthetic say corpus
+build/TinyDictate.app/Contents/MacOS/TinyDictate --bench manifest.json --verbose  # own recordings
+```
+
+Use it to A/B beam (`--beam`), context bias score (`--score`) and inference changes. Baseline at beam 16 (80 cases,
+Samantha + Aman voices): clean 15.4% WER, quiet 14.7%, noise 21.2%, truncated 16.7%, overall 17.0% — dominated by
+hard proper nouns (TinyDictate, SwiftUI, Xcode, Caliper Dynamics). Source: `Sources/Bench.swift`.
+
 Package a distributable DMG (runs `build.sh`, stages the app with an Applications symlink):
 
 ```sh
@@ -105,6 +116,8 @@ Package a distributable DMG (runs `build.sh`, stages the app with an Application
   - macOS 27.0–27.2: list is "Device Control and Data Access"; earlier: "Accessibility" (`AXIsProcessTrusted`).
   - `Permissions.restart()` relaunches the bundle via `/bin/sh` wait-then-`open`.
 - `Sources/Log.swift` — appends timestamped diagnostics to `~/Library/Logs/TinyDictate.log`.
+- `Sources/Bench.swift` — `--bench` accuracy benchmark: generates a synthetic corpus with `say` (clean/quiet/noise/
+  truncated), can load a JSON manifest of own recordings, computes WER/CER/sentence error rate and latency.
 - `Resources/Info.plist` — bundle id `com.kaustab.tinydictate`, executable `TinyDictate`, display name "Tiny Dictate",
   `LSUIElement` (menu bar only), microphone usage description.
 

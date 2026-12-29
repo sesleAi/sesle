@@ -36,7 +36,7 @@ final class Transcriber {
     /// (text around the caret) are handed to tinyasr's context biasing, which
     /// nudges recognition toward the names they contain.
     func transcribe(_ samples: [Float], lang: String, contextTitle: String? = nil,
-                    contextText: String? = nil) -> String? {
+                    contextText: String? = nil, contextScore: Float = 0) -> String? {
         guard let m = models, !samples.isEmpty else { return nil }
         var err = [CChar](repeating: 0, count: 512)
         guard let f = tinyasr_file_new(m, lang, beam, &err, 512) else {
@@ -47,7 +47,7 @@ final class Transcriber {
         let title = (contextTitle?.isEmpty ?? true) ? nil : contextTitle
         let text = (contextText?.isEmpty ?? true) ? nil : contextText
         if title != nil || text != nil {
-            tinyasr_file_set_context(f, title, text, nil, 0)
+            tinyasr_file_set_context(f, title, text, nil, contextScore)
         }
         // Silence padding: tinyasr's VAD and end-of-turn head need a little
         // silence around a very short utterance to decode it ("Cool.", "Hi"

@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const EN = {
   navCommands: "Commands", navMac: "Mac app", h1: "You say it.<br>It writes it.",
   lead: "Sesle is Turkish dictation for the Mac. Hold Option, speak, let go: the text lands where your cursor is. Your voice stays on your computer.",
-  tryIt: "Try it here first, in your browser (in Turkish)", start: "Start", copy: "Copy", clear: "Clear",
+  tryIt: "Try it here first, in your browser (in Turkish)", start: "Start and speak", copy: "Copy", clear: "Clear",
   placeholder: "Try saying: “Sayın müdürüm, virgül, yeni paragraf, raporu ekte gönderiyorum.”",
   cold: "The first time, a 34 MB Turkish model downloads. What you say is never sent to a server.",
   h2c: "It punctuates by itself. You can also say it.", youSay: "You say", itWrites: "Sesle writes", undo: "takes back the last dictation",
@@ -19,14 +19,14 @@ const EN = {
   macN: "Needs an Apple silicon Mac with macOS 15 or later.",
   credit: "Sesle is a modified version of <a href=\"https://github.com/caliperdynamics/TinyDictate\">Tiny Dictate</a> by Caliper Dynamics and uses <a href=\"https://github.com/dkaraush/tinyasr\">TinyASR</a>. It is not affiliated with either.",
   privacy: "No account, no cookies, no ads. The microphone opens only when you start it.",
-  hold: "Hold and speak", listening: "Listening… let go when done", preparing: "Preparing…", working: "Writing…",
-  ready: "Hold the button, or the Option (Alt) key, while you speak.", loading: "Downloading the model: ", noMic: "The microphone could not be opened. Allow it for this page in your browser and press Start again.",
-  failed: "The model could not start: ", nothing: "I could not hear any words. Hold a little longer and try again.", undone: "The last dictation was taken back.", copied: "Copied.", old: "This browser cannot run the model. Try a current Chrome, Safari or Firefox.",
+  hold: "Click and speak", listening: "Finish", speak: "Speak now. Press Finish when you are done.", preparing: "Preparing…", working: "Writing…",
+  ready: "Click to speak again. You can also hold the Option (Alt) key while you speak.", loading: "Downloading the model: ", noMic: "The microphone could not be opened. Allow it for this page in your browser and press Start and speak again.",
+  failed: "The model could not start: ", nothing: "I could not hear any words. Check that the right microphone is chosen and try again.", undone: "The last dictation was taken back.", copied: "Copied.", old: "This browser cannot run the model. Try a current Chrome, Safari or Firefox.",
 };
 const TR = {
-  hold: "Basılı tut ve konuş", listening: "Dinliyorum… bitince bırak", preparing: "Hazırlanıyor…", working: "Yazıyorum…",
-  ready: "Konuşurken düğmeyi ya da Option (Alt) tuşunu basılı tut.", loading: "Model iniyor: ", noMic: "Mikrofon açılamadı. Tarayıcında bu sayfaya izin verip yeniden Başla’ya bas.",
-  failed: "Model başlatılamadı: ", nothing: "Kelime duyamadım. Biraz daha uzun basılı tutup yeniden dene.", undone: "Son dikte geri alındı.", copied: "Kopyalandı.", old: "Bu tarayıcı modeli çalıştıramıyor. Güncel bir Chrome, Safari ya da Firefox ile dene.",
+  hold: "Tıkla ve konuş", listening: "Bitir", speak: "Şimdi konuş. Bitince Bitir’e bas.", preparing: "Hazırlanıyor…", working: "Yazıyorum…",
+  ready: "Yeniden konuşmak için tıkla. İstersen Option (Alt) tuşunu basılı tutarak da konuşabilirsin.", loading: "Model iniyor: ", noMic: "Mikrofon açılamadı. Tarayıcında bu sayfaya izin verip yeniden “Başla ve konuş”a bas.",
+  failed: "Model başlatılamadı: ", nothing: "Kelime duyamadım. Doğru mikrofonun seçili olduğuna bakıp yeniden dene.", undone: "Son dikte geri alındı.", copied: "Kopyalandı.", old: "Bu tarayıcı modeli çalıştıramıyor. Güncel bir Chrome, Safari ya da Firefox ile dene.",
 };
 for (const el of document.querySelectorAll("[data-t]")) TR[el.dataset.t] = el.innerHTML;
 TR.placeholder = $("out").placeholder;
@@ -183,6 +183,7 @@ async function begin() {
   base = $("out").value; committed = []; live = [];
   try { if (!mic) await openMic(); } catch { holding = false; $("talk").classList.remove("live"); label("hold"); say("noMic"); return; }
   if (!holding) { rest(); label("hold"); return; }
+  say("speak");
   worker.postMessage({ type: "start", file: MODEL, lang: "tr" });
   worker.postMessage({ type: "audio", x: new Float32Array(4800) });
 }
@@ -203,15 +204,19 @@ async function start() {
   try { if (!mic) await openMic(); } catch { say("noMic"); $("talk").disabled = false; label("start"); return; }
   try { if (!worker) await boot(); } catch (e) { worker = null; closeMic(); say("failed", e.message); $("talk").disabled = false; label("start"); return; }
   ready = true; rest();
-  $("talk").disabled = false; label("hold"); say("ready"); $("talk").focus();
+  $("talk").disabled = false; $("talk").focus();
+  begin(); // one click is enough: the first dictation starts by itself
 }
 const talk = $("talk");
 talk.onclick = () => { if (!ready) start(); };
-talk.onpointerdown = e => { if (ready && e.button === 0) { talk.setPointerCapture(e.pointerId); begin(); } };
-talk.onpointerup = talk.onpointercancel = stop;
+// A click starts and a click ends; a longer press works like the key in the Mac app: release to end.
+let pressed = 0;
+talk.onpointerdown = e => { if (ready && e.button === 0) { talk.setPointerCapture(e.pointerId); if (holding) { pressed = 0; stop(); } else { pressed = performance.now(); begin(); } } };
+talk.onpointerup = () => { if (pressed && performance.now() - pressed > 500) stop(); pressed = 0; };
+talk.onpointercancel = stop;
 talk.oncontextmenu = e => e.preventDefault();
-talk.onkeydown = e => { if (ready && !e.repeat && (e.key === " " || e.key === "Enter")) { e.preventDefault(); begin(); } };
-talk.onkeyup = e => { if (e.key === " " || e.key === "Enter") stop(); };
+talk.onkeydown = e => { if (ready && !e.repeat && (e.key === " " || e.key === "Enter")) { e.preventDefault(); if (holding) stop(); else begin(); } };
+talk.onkeyup = e => { if (ready && e.key === " ") e.preventDefault(); };
 addEventListener("keydown", e => { if (e.key === "Alt") { if (ready && !e.repeat) { e.preventDefault(); begin(); } } else if (e.altKey) stop(); });
 addEventListener("keyup", e => { if (e.key === "Alt") { if (ready) e.preventDefault(); stop(); } });
 addEventListener("blur", stop);

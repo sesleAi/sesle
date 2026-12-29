@@ -31,7 +31,8 @@ final class Recorder {
     func start() throws {
         guard !running else { return }
         let input = engine.inputNode
-        if let device = Microphones.deviceToUse() {
+        // The engine already records from the system default. Setting the same device again can leave it silent.
+        if let device = Microphones.deviceToUse(), device != Microphones.defaultInputID() {
             do {
                 try input.auAudioUnit.setDeviceID(device)
                 Log.write("recording with microphone device \(device)")

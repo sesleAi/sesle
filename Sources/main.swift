@@ -743,6 +743,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         practiceReceiver = nil
         let samples = recorder.stop()
         Log.write("finishDictation samples=\(samples.count) (\(Double(samples.count) / 16000.0) s)")
+        // Loudness only, never the words: tells a silent microphone from unclear speech.
+        let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+        Log.write(String(format: "peak level=%.4f", peak))
         stopHudDriver()
         sounds.play("stop")
         setState(.transcribing)
@@ -754,6 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hud.update(mode: .hidden, level: 0)
             setState(idleState)
             setTitle(idleTitle)
+            if samples.count <= 1600 { note.show(L("Too short. Speak, then press again.", "Çok kısa oldu. Konuş, sonra yeniden bas.")) }
             return
         }
         let lang = self.lang
@@ -786,6 +790,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.hud.update(mode: .hidden, level: 0)
                 self.setState(self.idleState)
                 self.setTitle(self.idleTitle)
+            }
+            if heard.isEmpty {
+                self.sounds.play("error")
+                self.note.show(peak < 0.004
+                    ? L("No sound from the microphone. Check Settings › Microphone.", "Mikrofondan ses gelmedi. Menüde Ayarlar › Mikrofon’a bak.")
+                    : L("I could not make out any words. Try again.", "Kelime anlayamadım. Yeniden dene."))
+                return
             }
             // "Geri al" only takes back our own paste, and only while nothing else
             // has happened since. Anywhere else it is ordinary text.

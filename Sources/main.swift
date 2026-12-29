@@ -337,8 +337,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setState(.transcribing)
         setTitle("…")
         hud.update(mode: .transcribing, level: 0)
-        // Drop very short taps (less than ~0.2 s of audio).
-        guard samples.count > 3200, let transcriber = transcriber else {
+        // Drop taps shorter than ~0.1 s of audio.
+        guard samples.count > 1600, let transcriber = transcriber else {
             Log.write("dictation too short or no model; dropped")
             hud.update(mode: .hidden, level: 0)
             setState(idleState)

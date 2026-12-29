@@ -49,7 +49,19 @@ final class Transcriber {
         if title != nil || text != nil {
             tinyasr_file_set_context(f, title, text, nil, 0)
         }
+        // Silence padding: tinyasr's VAD and end-of-turn head need a little
+        // silence around a very short utterance to decode it ("Cool.", "Hi"
+        // otherwise come back empty), and a trailing pause lets a finished
+        // sentence close with "." instead of "...".
+        let lead = [Float](repeating: 0, count: 4800)   // 0.3 s
+        lead.withUnsafeBufferPointer { buf in
+            tinyasr_file_push(f, buf.baseAddress, buf.count)
+        }
         samples.withUnsafeBufferPointer { buf in
+            tinyasr_file_push(f, buf.baseAddress, buf.count)
+        }
+        let tail = [Float](repeating: 0, count: 9600)   // 0.6 s
+        tail.withUnsafeBufferPointer { buf in
             tinyasr_file_push(f, buf.baseAddress, buf.count)
         }
         tinyasr_file_finish(f)

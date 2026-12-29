@@ -18,16 +18,23 @@ Works on **Apple silicon Macs (M1 or later) running macOS 15 or later**.
 
 ### First launch: allow the app
 
-The build is signed with an Apple Development certificate and is not notarized yet, so macOS may say it "cannot be
-opened" or "cannot check it for malicious software" the first time:
+The build is signed with an Apple Development certificate and is not notarized yet, so macOS shows
+**"TinyDictate" Not Opened — Apple could not verify "TinyDictate" is free of malware** the first time. Here is how
+to allow it:
 
-- Open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to the TinyDictate
-  message, then confirm **Open**. Or right-click **TinyDictate** in Applications and choose **Open**.
-- If you still see a "damaged" warning, run this once in Terminal and open the app again:
+1. In that dialog click **Done** (do not click *Move to Bin*).
+2. Open **System Settings › Privacy & Security**, scroll down to the Security section, find the TinyDictate message
+   and click **Open Anyway**, then confirm **Open** with your password/Touch ID.
+   (On macOS 27.3+, this may appear in **System Settings › Privacy & Security** as a notification/message from
+   macOS about TinyDictate.)
+3. Or, from Terminal, remove the download quarantine flag and open the app:
 
-  ```sh
-  xattr -dr com.apple.quarantine /Applications/TinyDictate.app
-  ```
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/TinyDictate.app
+   open /Applications/TinyDictate.app
+   ```
+
+You only need to do this once per installation.
 
 ### Permissions
 
